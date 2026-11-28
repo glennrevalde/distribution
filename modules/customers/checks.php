@@ -136,7 +136,7 @@ if ($a === 'view') {
         <dl class="ck-facts">
           <dt>Received</dt><dd><?= h(fdate($c['received_date'])) ?> by <?= h($c['received_by_name'] ?: '') ?>, <?= $c['source'] === 'pos' ? 'at the POS' . ($c['terminal_name'] ? ' (' . h($c['terminal_name']) . ')' : '') : 'on Receive Payments' ?>
             <?= $c['check_date'] > $c['received_date'] ? '<div class="small text-muted">Receipt of Post Dated Check' . ($c['source'] === 'pos' ? ', ' . h(Checks::ackNo((int)$c['id'])) : '') . '</div>' : '' ?></dd>
-          <dt>Payment</dt><dd><?php if ($c['payment_txn_id']): ?><?= Txn::link((int)$c['payment_txn_id'], 'Payment ' . $c['payment_no']) ?><?= (int)$c['payment_void'] === 1 ? ' <span class="text-danger">(void)</span>' : '' ?>
+          <dt><?= ($c['payment_type'] ?? '') === 'pos_sale' ? 'Sale' : 'Payment' ?></dt><dd><?php if ($c['payment_txn_id']): ?><?= Txn::link((int)$c['payment_txn_id'], ($c['payment_type'] ?? '') === 'pos_sale' ? 'POS sale ' . ($c['payment_receipt'] ?: $c['payment_no']) : 'Payment ' . $c['payment_no']) ?><?= (int)$c['payment_void'] === 1 ? ' <span class="text-danger">(void)</span>' : '' ?>
             <?php if ($c['recorded_at'] && $c['check_date'] > $c['received_date']): ?><div class="small text-muted">Recorded on the check's date (<?= h(fdatetime($c['recorded_at'])) ?>)</div><?php endif; ?>
             <?php elseif ($due): ?><span class="text-danger">Not recorded yet</span><?= $c['status_note'] ? '<div class="small text-muted">' . h($c['status_note']) . '</div>' : '' ?>
             <?php else: ?>Recorded on <?= h(fdate($c['check_date'])) ?>, when the check is due<?php endif; ?></dd>
@@ -149,6 +149,18 @@ if ($a === 'view') {
         </dl>
       </div></div>
 
+      <?php if (($c['payment_type'] ?? '') === 'pos_sale' && $c['payment_txn_id']):
+          // v10: a check given for a POS sale: the sale's lines
+          $saleLines = DB::all("SELECT description, qty, unit, amount + tax_amount AS amt FROM transaction_lines WHERE txn_id = :t AND (item_id IS NOT NULL OR amount <> 0) ORDER BY line_no", ['t' => $c['payment_txn_id']]);
+          $saleTotal = (float)DB::value('SELECT total FROM transactions WHERE id = :t', ['t' => $c['payment_txn_id']]);
+      ?>
+      <div class="card"><div class="card-header fw-semibold">The sale it paid</div>
+        <div class="table-responsive"><table class="table table-sm mb-0">
+          <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead>
+          <?php foreach ($saleLines as $sl): ?><tr><td><?= h($sl['description']) ?></td><td class="num"><?= qty($sl['qty']) ?> <?= h((string)$sl['unit']) ?></td><td class="num"><?= money($sl['amt']) ?></td></tr><?php endforeach; ?>
+          <tfoot><tr class="grid-totals fw-semibold"><td colspan="2">Sale total<?= abs($saleTotal - (float)$c['amount']) > 0.004 ? ', of which the check' : '' ?></td><td class="num"><?= money($saleTotal) ?><?= abs($saleTotal - (float)$c['amount']) > 0.004 ? '<div class="small text-muted">' . money($c['amount']) . '</div>' : '' ?></td></tr></tfoot>
+        </table></div></div>
+      <?php endif; ?>
       <?php if ($forDocs || $applied): ?>
       <div class="card"><div class="card-header fw-semibold"><?= $applied ? 'Invoices paid' : 'Invoices it is to pay' ?></div>
         <div class="table-responsive"><table class="table table-sm mb-0">

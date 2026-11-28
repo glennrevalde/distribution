@@ -51,6 +51,8 @@ final class Settings
         'pos_receipt_title_payment' => 'ACKNOWLEDGEMENT RECEIPT',
         'pos_receipt_footer'        => "Thank you for shopping!\nThis serves as your official receipt.",
         'pos_receipt_show_customer' => '1',
+        // v10: Check is a payment option of the POS Register (marker of the 2027_05_17 migration)
+        'pos_check_tender'          => '1',
         // receipts printed straight from the browser to a Bluetooth roll printer (app/Receipt.php, assets/js/btprint.js)
         'bt_printer_enabled'        => '0',
         'bt_printer_width'          => '32',

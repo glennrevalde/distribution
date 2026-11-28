@@ -102,8 +102,9 @@ $canMenu = Access::page('pos.fb_menu');
             <div class="input-group input-group-sm mb-1">
               <span class="input-group-text tender-name" title="<?= h($m['name']) ?>"><?= h($m['name']) ?></span>
               <input class="form-control text-end tender-amt" data-method="<?= (int)$m['id'] ?>" data-type="<?= h($m['method_type']) ?>" placeholder="0.00" inputmode="decimal" aria-label="<?= h($m['name']) ?> amount">
-              <?php if ($m['method_type'] !== 'cash'): ?><input class="form-control tender-ref" data-method="<?= (int)$m['id'] ?>" placeholder="Ref / approval no." aria-label="<?= h($m['name']) ?> reference"><?php endif; ?>
+              <?php if ($m['method_type'] !== 'cash' && $m['method_type'] !== 'check'): ?><input class="form-control tender-ref" data-method="<?= (int)$m['id'] ?>" placeholder="Ref / approval no." aria-label="<?= h($m['name']) ?> reference"><?php endif; ?>
             </div>
+            <?php if ($m['method_type'] === 'check' && Checks::ready()) { require __DIR__ . '/_check_tender.php'; } ?>
           <?php endforeach; ?>
         </div>
         <div class="fb-change"><span>Change</span><strong id="tChange">0.00</strong></div>
@@ -338,6 +339,15 @@ $canMenu = Access::page('pos.fb_menu');
   };
   form.addEventListener('submit', (e) => {
     const doing = document.getElementById('doField').value;
+    // v10: a check needs its date (today or earlier), number and bank, and a customer on the list
+    const chkErr = doing === 'complete' && window.PosCheck ? window.PosCheck.error(custSel && custSel.value ? custSel.value : '') : '';
+    if (chkErr) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (window.AppToast) window.AppToast(chkErr, 'warn'); else alert(chkErr);
+      window.PosCheck.focus();
+      return;
+    }
     const answered = form.elements.confirm_negative && form.elements.confirm_negative.value === '1';
     if (negativeAllowed && !answered && (doing === 'complete' || doing === 'charge') && window.AppNegStock) {
       const short = shortItems();
@@ -352,7 +362,7 @@ $canMenu = Access::page('pos.fb_menu');
     const t = [];
     document.querySelectorAll('.tender-amt').forEach(i => {
       const ref = document.querySelector('.tender-ref[data-method="' + i.dataset.method + '"]');
-      if (num(i.value) > 0) t.push({method_id: +i.dataset.method, amount: num(i.value), ref: ref ? ref.value : ''});
+      if (num(i.value) > 0) t.push(Object.assign({method_id: +i.dataset.method, amount: num(i.value), ref: ref ? ref.value : ''}, window.PosCheck ? window.PosCheck.of(i.dataset.method) : {}));
     });
     document.getElementById('tenderField').value = JSON.stringify(t);
   });
@@ -362,7 +372,9 @@ $canMenu = Access::page('pos.fb_menu');
     if (a && num(t.amount) > 0) a.value = num(t.amount).toFixed(2);
     const ref = document.querySelector('.tender-ref[data-method="' + (+t.method_id) + '"]');
     if (ref && t.ref) ref.value = t.ref;
+    if (window.PosCheck) window.PosCheck.restore(t);
   });
+  if (window.PosCheck) window.PosCheck.sync();
   applyCustomer(false);
   render();
 })();

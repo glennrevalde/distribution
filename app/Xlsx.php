@@ -31,7 +31,8 @@ final class Xlsx
      *   filter  true for a filter on the header row
      *   wrap    true to wrap long text (the How to fill sheet)
      *   hidden  true for a hidden sheet (the lists the drop-downs read)
-     *   title   rows above the head: [[text, 'bold'|'note'], ...] (How to fill)
+     *   title   rows above the head: [[text, 'bold'|'note'], ...] (How to fill), or a report's heading in the middle of
+     *           the sheet: 'center_bold' (the company and the title) and 'center' (the dates and filters), v11
      */
     public static function build(array $sheets): string
     {
@@ -152,7 +153,8 @@ final class Xlsx
     }
 
     // style ids of styles()
-    private const S_HEAD = 1, S_TEXT = 2, S_DATE = 3, S_DATETIME = 4, S_WRAP = 5, S_TITLE = 6, S_NOTE = 7, S_NUM = 8, S_AMOUNT = 9;
+    private const S_HEAD = 1, S_TEXT = 2, S_DATE = 3, S_DATETIME = 4, S_WRAP = 5, S_TITLE = 6, S_NOTE = 7, S_NUM = 8, S_AMOUNT = 9,
+        S_CTITLE = 10, S_CLINE = 11;
 
     private static function styles(): string
     {
@@ -170,7 +172,7 @@ final class Xlsx
             . '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>'
             . '<border><left/><right/><top/><bottom style="thin"><color rgb="FF9FB3C8"/></bottom><diagonal/></border></borders>'
             . '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-            . '<cellXfs count="10">'
+            . '<cellXfs count="12">'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
             . '<xf numFmtId="49" fontId="1" fillId="2" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>'
             . '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
@@ -181,6 +183,8 @@ final class Xlsx
             . '<xf numFmtId="49" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>'
             . '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
             . '<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
+            . '<xf numFmtId="49" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
+            . '<xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>'
             . '</cellXfs>'
             . '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
             . '</styleSheet>';
@@ -241,8 +245,9 @@ final class Xlsx
         foreach ($s['title'] as [$text, $kind]) {
             $rowNo++;
             $lines = $kind === 'note' ? max(1, (int)ceil(mb_strlen((string)$text) / max(40, (int)(array_sum($widths) * 1.05)))) : 1;
+            $style = ['bold' => self::S_TITLE, 'center_bold' => self::S_CTITLE, 'center' => self::S_CLINE][$kind] ?? self::S_NOTE;
             $x .= '<row r="' . $rowNo . '"' . ($kind === 'note' ? ' ht="' . (15 * $lines + 3) . '" customHeight="1"' : ($kind === 'bold' ? ' ht="21" customHeight="1"' : '')) . '>'
-                . self::str('A' . $rowNo, (string)$text, $kind === 'bold' ? self::S_TITLE : self::S_NOTE) . '</row>';
+                . ((string)$text !== '' ? self::str('A' . $rowNo, (string)$text, $style) : '') . '</row>';
         }
         if ($head !== null) {
             $rowNo++;
@@ -267,7 +272,7 @@ final class Xlsx
         }
         $merges = [];
         foreach ($s['title'] as $i => [$text, $kind]) {
-            if ($kind === 'note' && $ncol > 1) {
+            if (in_array($kind, ['note', 'center_bold', 'center'], true) && $ncol > 1 && (string)$text !== '') {
                 $merges[] = 'A' . ($i + 1) . ':' . $last . ($i + 1);
             }
         }

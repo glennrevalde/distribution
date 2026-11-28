@@ -35,6 +35,36 @@ final class PosPayments
     }
 
     /**
+     * v10: a check given for a POS sale (the Check payment option of the register): its date, number and bank, from the
+     * tender the register posts ({chk_date, chk_no, chk_bank}). The sale takes goods out of stock, so only a check dated
+     * today or earlier is accepted; a post-dated check is received as a customer paying an account balance instead.
+     * The check is taken from a customer on the list (a returned check goes back on their account).
+     */
+    public static function saleCheck(array $tn, ?int $customerId, string $methodName = 'Check'): array
+    {
+        if (!$customerId) {
+            fail('Choose the customer paying by check (' . $methodName . '): a check is taken from a customer on the list, not from a walk-in customer.');
+        }
+        $date = trim((string)($tn['chk_date'] ?? ''));
+        $no = mb_substr(trim((string)($tn['chk_no'] ?? '')), 0, 40);
+        $bank = mb_substr(trim((string)($tn['chk_bank'] ?? '')), 0, 80);
+        if (!valid_date($date)) {
+            fail('Enter the check date.');
+        }
+        if ($no === '') {
+            fail('Enter the check number.');
+        }
+        if ($bank === '') {
+            fail('Enter the bank the check is drawn on.');
+        }
+        if ($date > today()) {
+            fail('Only a check dated today or earlier is accepted for a sale (the check is dated ' . fdate($date) . '). '
+                . 'A post-dated check can pay what a customer owes: Customer paying an account balance.');
+        }
+        return ['check_date' => $date, 'check_no' => $no, 'bank' => $bank];
+    }
+
+    /**
      * The payment posted from the counter's form. $base: the sale header of the counter (site, terminal, shift, class).
      * Returns ['kind' => 'payment', 'id' => txn id] or ['kind' => 'check', 'id' => customer_checks id] (post-dated).
      */

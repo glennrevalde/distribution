@@ -122,6 +122,26 @@ foreach ($jrnl as $j) {
         'party' => $j['party'] ?: ($j['descr'] ?: $j['memo']),
     ]);
 }
+// v10: checks given for POS sales (the register's Check payment option) wait in Undeposited Funds too: each sale once, at
+// the total of its checks, linked to the sale (ref_txn_id) like a payment, so it is deposited once
+try {
+    foreach (DB::all(
+        "SELECT t.*, COALESCE(c.name, t.payee_name) AS party, x.amt AS chk_total, x.refs
+           FROM (SELECT pt.txn_id, SUM(pt.amount) AS amt, GROUP_CONCAT(pt.reference SEPARATOR '; ') AS refs
+                   FROM pos_tenders pt JOIN payment_methods pmc ON pmc.id = pt.payment_method_id
+                  WHERE pmc.method_type = 'check' AND pt.account_id = :uf GROUP BY pt.txn_id) x
+           JOIN transactions t ON t.id = x.txn_id
+           LEFT JOIN customers c ON c.id = t.customer_id
+          WHERE t.txn_type = 'pos_sale' AND t.is_voided = 0 AND t.status = 'completed'
+            AND NOT EXISTS (SELECT 1 FROM transaction_lines l JOIN transactions d ON d.id = l.txn_id AND d.is_voided = 0 AND d.id <> :dep WHERE l.ref_txn_id = t.id)
+          ORDER BY t.txn_date, t.id",
+        ['uf' => $uf, 'dep' => $depId]
+    ) as $pc) {
+        $pending[] = array_merge($pc, ['total' => r2((float)$pc['chk_total']), 'method' => 'Check', 'ref_no' => (string)$pc['refs']]);
+    }
+} catch (Throwable $e) {
+    // pos_tenders.account_id comes with the 2027_05_03 migration
+}
 // payments and journal entries together, by date
 usort($pending, fn($a, $b) => [$a['txn_date'], (int)$a['id']] <=> [$b['txn_date'], (int)$b['id']]);
 

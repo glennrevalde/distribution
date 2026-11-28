@@ -1554,3 +1554,15 @@ tr.ds-just-added > td { animation: ds-added 1.4s var(--ease); }
 .shift-sum tr.shift-pdc td .text-muted { font-size: .76rem; }
 @media print { .ck-tabs, .ck-bulk, .ck-actions, .pay-gl-note { display: none !important; } }
 .pay-doc-pdc { margin-top: .15rem; font-size: .76rem; color: var(--warn); }
+
+/* v10: the Check payment option of the POS Register and the FB POS: its date, number and bank under the amount */
+.pos-chk { margin: -.1rem 0 .45rem; padding: .55rem .6rem .5rem; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  background: var(--panel-2); box-shadow: var(--sunk); }
+.pos-chk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .4rem .5rem; }
+.pos-chk-f { display: flex; flex-direction: column; gap: .15rem; margin: 0; min-width: 0; }
+.pos-chk-f > span { font-size: .72rem; font-weight: 500; color: var(--steel); }
+.pos-chk-bank { grid-column: 1 / -1; }
+.pos-chk-note { margin-top: .4rem; font-size: .74rem; line-height: 1.35; color: var(--steel); }
+.pos-chk.is-late { border-color: #e7b3ad; background: #fdf3f2; }
+.pos-chk.is-late .pos-chk-note { color: var(--bad); font-weight: 600; }
+.pos-chk.is-late [data-chk="date"] { border-color: var(--bad); }

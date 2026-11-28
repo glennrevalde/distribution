@@ -301,10 +301,12 @@ final class Report
      */
     public static function salesLines(string $from, string $to, array $opt = []): array
     {
+        // v11: the line's id, VAT, the item's own unit and the item group a line came from (POS Sales - Detailed DSP Report)
+        $grp = ItemGroups::ready() ? 'l.group_item_id, l.group_ref, l.group_qty, l.group_rate, l.group_role,' : '';
         $sql = "SELECT t.id AS txn_id, t.txn_type, t.txn_no, t.receipt_no, t.txn_date, t.customer_id, t.sales_rep_id, t.terminal_id, t.created_by,
                        COALESCE(l.site_id, t.site_id) AS site_id, l.item_id, l.description, l.qty, l.rate, l.amount, l.cost_amount, l.discount_amount,
-                       l.unit, l.uom_qty, l.uom_rate, l.uom_factor,
-                       i.code AS item_code, i.name AS item_name, i.item_type, i.category_id,
+                       l.unit, l.uom_qty, l.uom_rate, l.uom_factor, l.id AS line_id, l.tax_amount, $grp
+                       i.code AS item_code, i.name AS item_name, i.item_type, i.category_id, i.unit AS item_unit,
                        COALESCE(pc.name, c.name) AS parent_name, c.name AS customer_name, c.parent_id,
                        CASE WHEN t.txn_type IN ('credit_memo','pos_return') THEN -1 ELSE 1 END AS sgn
                   FROM transaction_lines l
@@ -337,6 +339,11 @@ final class Report
         $sql .= self::itemCond($opt, 'l.item_id', $p) . self::customerCond($opt, 't.customer_id', $p);
         if (!empty($opt['pos_only'])) {
             $sql .= " AND t.txn_type IN ('pos_sale','pos_return')";
+        }
+        if (!empty($opt['pos_counter'])) {
+            // v11: everything sold at a counter: the POS sales and returns, and the sales charged to a customer's
+            // account at the counter (an invoice made on a POS terminal)
+            $sql .= " AND (t.txn_type IN ('pos_sale','pos_return') OR (t.txn_type = 'invoice' AND t.terminal_id IS NOT NULL))";
         }
         if (!empty($opt['terminal_id'])) {
             $sql .= ' AND t.terminal_id = :tid';
@@ -517,7 +524,21 @@ final class Report
             if ($showTotal) {
                 $out[] = array_map(fn($c) => self::rawValue($data['totals'][$c['key']] ?? '', $c), $visible);
             }
-            csv_download(preg_replace('/\W+/', '_', strtolower($title)) . '.xlsx', array_map(fn($c) => (!empty($c['band']) ? $c['band'] . ' - ' : '') . $c['label'], $visible), $out, $title);
+            // v11: a report can head its spreadsheet as it is headed on screen ('export_heading' => true): the company,
+            // the title and the dates and filters, in the middle over the columns, a blank row, then the columns
+            $top = [];
+            if (!empty($def['export_heading'])) {
+                $st = Settings::all();
+                if (!empty($opt['show_company']) && trim((string)$st['company_name']) !== '') {
+                    $top[] = [trim((string)$st['company_name']), 'center_bold'];
+                }
+                $top[] = [$title, 'center_bold'];
+                if (!empty($opt['show_basis']) && $basis !== '') {
+                    $top[] = [$basis, 'center'];
+                }
+                $top[] = ['', 'center'];
+            }
+            csv_download(preg_replace('/\W+/', '_', strtolower($title)) . '.xlsx', array_map(fn($c) => (!empty($c['band']) ? $c['band'] . ' - ' : '') . $c['label'], $visible), $out, $title, $top);
         }
         if ($print) {
             Access::require($pageKey, 'print');
@@ -893,7 +914,8 @@ final class Report
     private static function rawValue($v, array $c)
     {
         if (($c['type'] ?? '') === 'money' && is_numeric($v)) {
-            return round((float)$v, 2);
+            // 'export_decimals': a unit cost keeps its four places in the spreadsheet (v11), shown with two on screen
+            return round((float)$v, (int)($c['export_decimals'] ?? 2));
         }
         return is_scalar($v) || $v === null ? $v : json_encode($v);
     }
@@ -1015,6 +1037,16 @@ final class Report
             'customer_type' => ['customer_type_id', 'Customer type', fn() => DB::pairs('SELECT id, name FROM customer_types ORDER BY name')],
             'fa_category' => ['category_id', 'Asset category', fn() => DB::pairs('SELECT id, name FROM asset_categories ORDER BY name')],
         ];
+        // v11: a report can put its drop-downs in an order of its own ('filter_order' => ['site', 'terminal', ...])
+        if (!empty($def['filter_order'])) {
+            $first = [];
+            foreach ((array)$def['filter_order'] as $name) {
+                if (isset($selects[$name])) {
+                    $first[$name] = $selects[$name];
+                }
+            }
+            $selects = $first + $selects;
+        }
         foreach ($selects as $name => [$field, $label, $opts]) {
             // a report can call a filter in its own words ('filter_labels' => ['site' => 'Inventory site'])
             $label = $def['filter_labels'][$name] ?? $label;

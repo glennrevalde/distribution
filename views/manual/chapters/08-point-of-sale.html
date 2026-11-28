@@ -76,9 +76,14 @@
 <td>1040 Cash in Bank - BOC</td>
 </tr>
 <tr>
-<td>Check, Bank Transfer</td>
-<td>Check, Bank</td>
-<td>1050 Undeposited Funds (no account linked; not POS payment options in the demo)</td>
+<td>Check</td>
+<td>Check</td>
+<td>1050 Undeposited Funds (no account linked): the check waits there to be deposited</td>
+</tr>
+<tr>
+<td>Bank Transfer</td>
+<td>Bank</td>
+<td>1050 Undeposited Funds (no account linked; not a POS payment option in the demo)</td>
 </tr>
 </tbody>
 </table></div>
@@ -185,7 +190,7 @@
 </tr>
 <tr>
 <td>Payment boxes</td>
-<td>One box for each POS payment option (<strong>Cash</strong>, <strong>BPI</strong>, <strong>GCash</strong>, <strong>Metrobank</strong>, <strong>EastWest</strong>, <strong>Gotymebank</strong>, <strong>BOC</strong> in the demo). Type the amount paid with each.</td>
+<td>One box for each POS payment option (<strong>Cash</strong>, <strong>BPI</strong>, <strong>GCash</strong>, <strong>Metrobank</strong>, <strong>EastWest</strong>, <strong>Gotymebank</strong>, <strong>BOC</strong> and, last, <strong>Check</strong> in the demo). Type the amount paid with each. A Check amount opens the check's date, number and bank under it (<a href="#s-step-by-step-sell-for-a-check">Sell for a check</a>).</td>
 </tr>
 <tr>
 <td><strong>Ref / approval no.</strong></td>
@@ -269,6 +274,11 @@
 <li>Check that <strong>Balance due</strong> is 0.00 and tap <strong>Complete sale</strong>.</li>
 </ol>
 <p>The non-cash amounts may not be more than the total; any change is given from the cash.</p>
+<h4 id="s-step-by-step-sell-for-a-check">Step by step: sell for a check<a class="man-hash" href="#s-step-by-step-sell-for-a-check" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
+<p>A customer can pay a sale, or part of it, with a check dated <strong>today or earlier</strong>. The fields and the rules are those of <a href="#s-checks-at-the-counter">Checks at the counter</a>; a post-dated check is not taken for a sale, because the goods leave the store at once.</p>
+<ol><li>Choose the <strong>Customer</strong>: a check is taken only from a customer on the list (a returned check goes back on their account).</li><li>Put the items in the cart.</li><li>Type the amount of the check in <strong>Check</strong>, the last payment box. Under it type the <strong>Check date</strong> (it starts on today), the <strong>Check number</strong> and the <strong>Bank</strong> (type it or pick one offered).</li><li>If the customer pays the rest in cash or through a bank, type it in its box. Any change is given from the cash.</li><li>Check that <strong>Balance due</strong> is 0.00 and tap <strong>Complete sale</strong>. The receipt shows <strong>Check BDO no. … , date</strong> and its amount.</li></ol>
+<figure class="man-fig man-fig-narrow"><a class="man-zoom" href="assets/manual/img/pos_check_tender.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_check_tender.jpg" alt="A sale paid by check: its date, number and bank under the Check amount" width="338" height="1052" loading="lazy" decoding="async"></a><figcaption>A sale paid by check: its date, number and bank under the Check amount</figcaption></figure>
+<ul><li>The sale is completed and posted as usual; the check goes to the account linked to the Check payment type (1050 Undeposited Funds in the demo) and waits there to be taken to the bank with <a href="manual.php?c=banking#pg-bank-deposits">Make Deposits</a>, where it is listed with the payments.</li><li>The check is kept with the sale on <a href="manual.php?c=customers#pg-cust-checks">Customer Checks</a> and in the Check Registry as <strong>On Date</strong>, for its own amount, and can be marked <strong>Cleared</strong> or <strong>Returned</strong> there. A returned check puts its amount back on the customer's account.</li><li>It shows on the shift's figures, the readings and the cashier's report on the payment line <strong>Check</strong>; it is not cash in the drawer.</li><li>The register stops the sale, with a message, when the customer is a walk-in ("Choose the customer paying by check: a check is taken from a customer on the list."), when the check is post-dated ("Only a check dated today or earlier is accepted for a sale. A post-dated check can pay an account balance.") or when the number or the bank is missing. A post-dated check can pay what the customer owes, under <a href="#s-step-by-step-take-a-payment-on-an-account-balance">Customer paying an account balance</a>.</li><li>The FB POS has the same Check option. Taking Check off the POS, or back on it, is done on <a href="#pg-pos-payment_types">Payment Types &amp; G.L. Accounts</a> (<strong>On the POS</strong>).</li></ul>
 <h4 id="s-step-by-step-sell-at-a-customers-price-level">Step by step: sell at a customer's price level<a class="man-hash" href="#s-step-by-step-sell-at-a-customers-price-level" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <ol>
 <li>Pick the customer in <strong>Customer</strong>, before or after scanning the items. For example Metro School Supplies has the <strong>Wholesale</strong> level (−5%).</li>
@@ -294,7 +304,7 @@
 <p>Suspended sales are kept per terminal.</p>
 <h4 id="s-step-by-step-charge-an-account-customer">Step by step: charge an account customer<a class="man-hash" href="#s-step-by-step-charge-an-account-customer" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <ol>
-<li>Put the items in the cart and pick the customer in <strong>Customer</strong>.</li>
+<li>Put the items in the cart and pick the customer in <strong>Customer</strong>. Type a <strong>Note</strong> if there is one: it is kept on the invoice.</li>
 <li>Tap <strong>Charge to account</strong>. The message "Charged to ..." appears. The sale is recorded as an invoice to the customer, due by the customer's terms, and the receipt opens with the title <strong>CHARGE INVOICE</strong>.</li>
 <li>The invoice appears in the customer's balance and is paid later through <a href="manual.php?c=customers#pg-cust-payments">Receive Payments</a> or at the counter.</li>
 </ol>
@@ -311,7 +321,7 @@
 <p>A customer with no outstanding invoices can still pay: the payment is kept as a credit on their account. The payment goes to the account linked to its payment type; cash taken this way counts in the shift's expected cash, and the other payment types are listed on the shift's figures as <strong>(account payments)</strong>.</p>
 <p>Messages: "Choose the customer paying.", "Tick the invoices being paid.", "Enter the amount received.", "Choose the payment type." and "One of the invoices ticked is no longer open for this customer. Choose the customer again."</p>
 <h4 id="s-checks-at-the-counter">Checks at the counter<a class="man-hash" href="#s-checks-at-the-counter" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
-<p>A payment type of the kind <strong>Check</strong> asks for the <strong>Check date</strong>, the <strong>Check number</strong> and the <strong>Bank</strong> the check is drawn on (type it, or pick one of the banks offered). The amount of the check is the <strong>Amount</strong>.</p>
+<p>A payment type of the kind <strong>Check</strong> asks for the <strong>Check date</strong>, the <strong>Check number</strong> and the <strong>Bank</strong> the check is drawn on (type it, or pick one of the banks offered). The amount of the check is the <strong>Amount</strong>. When a customer pays an account balance a check may be dated today, earlier or later; a check paying a sale must be dated today or earlier (<a href="#s-step-by-step-sell-for-a-check">Sell for a check</a>).</p>
 <ul><li><strong>Dated today or earlier:</strong> it is a payment at once, recorded and posted like any other, and the check is kept with it on <a href="manual.php?c=customers#pg-cust-checks">Customer Checks</a> as <strong>On Date</strong>.</li><li><strong>Post-dated</strong> (dated after today): it is not a payment yet. A note says so and the button reads <strong>Receive post-dated check</strong>. Only the receipt of the check is kept: nothing goes to the books, the invoices stay open, and an <strong>ACKNOWLEDGEMENT RECEIPT, POST-DATED CHECK</strong> (numbered PDC-000001 ...) opens with the bank, check number, check date, amount and the invoices it is for. The check is on the cashier's shift as <strong>Receipt of Post Dated Check</strong> with its details, and on Customer Checks as <strong>Pending</strong>. On the check's date the payment is recorded, dated the check's date, applied to the invoices ticked (as far as they are still open), and its journal entries are made.</li></ul>
 <figure class="man-fig man-fig-narrow"><a class="man-zoom" href="assets/manual/img/pos_pdc_ack.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_pdc_ack.jpg" alt="The acknowledgement of a post-dated check" width="320" height="464" loading="lazy" decoding="async"></a><figcaption>The acknowledgement of a post-dated check</figcaption></figure>
 <div class="man-callout man-note"><div class="man-callout-t"><i class="bi bi-info-circle"></i>When the check date comes</div><p>The payment of a post-dated check is recorded the first time anyone opens the system on or after the check date (or from Customer Checks). It is the cashier's who took the check, and it does not change the cash of the shift the check was received in.</p></div>
@@ -1045,6 +1055,76 @@
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; POS Sales by Transaction No. (detail).</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_sales_txn__report.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_sales_txn__report.jpg" alt="POS Sales by Transaction No. (detail) for today, with the receipts MK1-00000007 and MK1-00000008" width="1094" height="879" loading="lazy" decoding="async"></a><figcaption>POS Sales by Transaction No. (detail) for today, with the receipts MK1-00000007 and MK1-00000008</figcaption></figure>
 <p>Filters: <strong>Dates</strong> (default <strong>Today</strong>), <strong>Site</strong>, <strong>Terminal</strong> and <strong>Cashier</strong>. The receipt line shows the <strong>Transaction no. / item</strong> (the receipt number; click it to open the sale), <strong>Time</strong>, <strong>Cashier</strong>, <strong>Terminal</strong>, <strong>Customer</strong> (<strong>Walk-in</strong> when none), <strong>Payment</strong> (the payment methods used), <strong>Discount</strong>, <strong>Net sales</strong>, <strong>VAT</strong>, <strong>Receipt total</strong>, <strong>Cost</strong> and <strong>Margin</strong>. Each item line shows its <strong>Qty</strong>, <strong>U/M</strong>, <strong>Price</strong>, <strong>Discount</strong>, <strong>Net sales</strong>, <strong>Cost</strong> and <strong>Margin</strong>. Returns are marked "(return)" and shown as negatives.</p>
+<h3 id="pg-rpt-pos_sales_dsp">POS Sales - Detailed DSP Report<a class="man-hash" href="#pg-rpt-pos_sales_dsp" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
+<p>Every item sold at the counter, one line per item, in the order of the sales: what was sold, how it was paid, to whom, at what price and cost, and by which cashier. It follows the company's DSP sheet, column for column, and ends with the <strong>TOTAL</strong> of the price, cost and margin.</p>
+<p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; POS Sales - Detailed DSP Report.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_sales_dsp__report.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_sales_dsp__report.jpg" alt="POS Sales - Detailed DSP Report for two days: cash, bank, e-wallet, check and credit sales, a return and an item group" width="1400" height="668" loading="lazy" decoding="async"></a><figcaption>POS Sales - Detailed DSP Report for two days: cash, bank, e-wallet, check and credit sales, a return and an item group</figcaption></figure>
+<p>The heading shows the company name, the title and the dates, <em>From November 27, 2026 To: November 28, 2026</em>, followed by the filters chosen.</p>
+<div class="table-responsive man-table"><table class="table table-sm">
+<thead>
+<tr>
+<th>Column</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Date</strong></td>
+<td>The date of the sale.</td>
+</tr>
+<tr>
+<td><strong>Item Code</strong>, <strong>Item Description</strong></td>
+<td>The item sold. An item group sold (a bundle) is one line, the group with its own code and name.</td>
+</tr>
+<tr>
+<td><strong>Payment Mode</strong></td>
+<td>How the sale was paid: the payment type (Cash, BPI, GCash, Metrobank, Check ...); a sale paid two ways names both (<em>BPI, Cash</em>). <strong>Credit</strong> is a sale charged to the customer's account at the counter (<a href="#s-step-by-step-charge-an-account-customer">Charge to account</a>). A return shows how the money went back, for example <strong>Cash refund</strong>.</td>
+</tr>
+<tr>
+<td><strong>Memo</strong></td>
+<td>The <strong>Note</strong> the cashier typed on the sale, or the reason of a return.</td>
+</tr>
+<tr>
+<td><strong>DR No./Invoice No.</strong></td>
+<td>The number on the receipt or charge invoice (NO1-00000011). Click it to open the sale.</td>
+</tr>
+<tr>
+<td><strong>Customer Name</strong></td>
+<td>The customer, or <strong>Walk-in</strong> when none was chosen.</td>
+</tr>
+<tr>
+<td><strong>Price</strong></td>
+<td>The price of one unit, before VAT.</td>
+</tr>
+<tr>
+<td><strong>Ave. Cost</strong></td>
+<td>The average cost of one unit on the sale: Total Product Cost divided by Qty.</td>
+</tr>
+<tr>
+<td><strong>Qty</strong>, <strong>Unit of Measure</strong></td>
+<td>How many, in the unit sold (kg, pack, pc ...). A crate sold by the kilo shows the kilos weighed.</td>
+</tr>
+<tr>
+<td><strong>Total Product Price</strong></td>
+<td>The amount of the line: Price × Qty, less any discount, before VAT.</td>
+</tr>
+<tr>
+<td><strong>Total Product Cost</strong></td>
+<td>The cost of what the line took out of inventory.</td>
+</tr>
+<tr>
+<td><strong>Margin</strong></td>
+<td>Total Product Price less Total Product Cost.</td>
+</tr>
+<tr>
+<td><strong>Cashier</strong></td>
+<td>Who rang up the sale (the supervisor for a return they approved and recorded).</td>
+</tr>
+</tbody>
+</table></div>
+<p>Filters: <strong>Dates</strong> (default <strong>Today</strong>), <strong>Site</strong>, <strong>Terminal</strong>, <strong>Cashier</strong>, <strong>Item</strong> and <strong>Customer</strong>. Filtered by an item, the report shows that item wherever it was sold, also inside an item group (its description then says <em>(in Fiesta Bundle)</em>). Click a column heading to sort by it.</p>
+<ul><li>Sales from the POS Register and the FB POS are both included. Voided and suspended sales are left out; a return is a line of its own with a minus quantity, price total, cost and margin, so the TOTAL is what was sold less what came back.</li><li>Customers paying an account balance at the counter are not sales and are not on this report: see <a href="#pg-rpt-pos_sales_cashier">POS Sales by Cashier &amp; Payment Method</a>.</li><li><strong>Ave. Cost</strong>, <strong>Total Product Cost</strong> and <strong>Margin</strong> are shown only to users who may view costs; in the demo the POS Supervisor sees the report without them.</li><li><strong>Print</strong> and <strong>Save as PDF</strong> come out sideways (landscape). <strong>Export to spreadsheet</strong> gives the same sheet with the company name, the title and the dates on top, the column headings, the lines and the TOTAL.</li><li><strong>Modify Report</strong> can add <strong>Time</strong>, <strong>Transaction No.</strong>, <strong>Discount</strong>, <strong>VAT</strong>, <strong>Total with VAT</strong>, <strong>Site</strong> and <strong>Terminal</strong>.</li></ul>
+<div class="man-callout man-tip"><div class="man-callout-t"><i class="bi bi-lightbulb"></i>Tip</div><p>To check one cashier's day, choose the <strong>Cashier</strong> and <strong>Today</strong>; the Payment Mode column tells which lines should be in the drawer (Cash) and which in the bank or on account.</p></div>
 <h3 id="pg-rpt-pos_sales_item">POS Sales by Item<a class="man-hash" href="#pg-rpt-pos_sales_item" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
 <p>Counter sales less returns, net of VAT, for each item.</p>
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; POS Sales by Item.</p>

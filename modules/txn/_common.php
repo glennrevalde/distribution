@@ -866,6 +866,11 @@ function render_txn_view(array $t, string $pageKey): void
     if ($type === 'payment' && ($chk = Checks::forPayment((int)$t['id']))) {
         $info['Check'] = h(Checks::describe($chk)) . ', ' . safe_link('cust.checks', ['a' => 'view', 'id' => $chk['id']], Checks::statusText(Checks::status($chk)));
     }
+    // v10: the checks a POS sale was paid with
+    if ($type === 'pos_sale' && ($chks = Checks::forTxn((int)$t['id']))) {
+        $info[count($chks) > 1 ? 'Checks' : 'Check'] = implode('<br>', array_map(fn($c) => h(Checks::describe($c)) . ', ' . money($c['amount']) . ', '
+            . safe_link('cust.checks', ['a' => 'view', 'id' => $c['id']], Checks::statusText(Checks::status($c))), $chks));
+    }
     if ($type === 'statement_charge' && Checks::ready() && ($rc = DB::value('SELECT id FROM customer_checks WHERE return_txn_id = :t LIMIT 1', ['t' => $t['id']]))) {
         $info['Returned check'] = safe_link('cust.checks', ['a' => 'view', 'id' => $rc], Checks::describe(Checks::load((int)$rc)));
     }

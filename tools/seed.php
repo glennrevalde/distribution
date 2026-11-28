@@ -177,7 +177,7 @@ function seed_master_data(): void
     // name, type, G.L. account (Point of Sale > Payment Types & G.L. Accounts), offered as a payment option on the POS register
     // v9: the banks the company is paid through (BPI, Metrobank, EastWest, Gotymebank, BOC), each to its own bank account
     foreach ([
-        ['Cash', 'cash', null, 1], ['Check', 'check', null, 0], ['BPI', 'bank_transfer', '1020', 1], ['GCash', 'ewallet', '1065', 1],
+        ['Cash', 'cash', null, 1], ['Check', 'check', null, 1], ['BPI', 'bank_transfer', '1020', 1], ['GCash', 'ewallet', '1065', 1],
         ['Metrobank', 'bank_transfer', '1025', 1], ['Bank Transfer', 'bank_transfer', null, 0], ['EastWest', 'bank_transfer', '1030', 1],
         ['Gotymebank', 'bank_transfer', '1035', 1], ['BOC', 'bank_transfer', '1040', 1],
     ] as [$n, $t, $a, $pos]) {

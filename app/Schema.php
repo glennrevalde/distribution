@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 final class Schema
 {
-    private const FLAG = 'schema_ok_2027_05_03';
+    private const FLAG = 'schema_ok_2027_05_31';
 
     /**
      * file => one cheap probe.
@@ -156,6 +156,12 @@ final class Schema
             ['SELECT (SELECT COUNT(*) FROM pages WHERE page_key IN (\'pos.payment_types\', \'cust.checks\', \'rpt.check_registry\', \'rpt.cashier_collections\'))
                    + (SELECT COUNT(*) FROM customer_checks WHERE 1 = 0)
                    + (SELECT COUNT(account_id) FROM pos_tenders WHERE 1 = 0)', 4],
+        // distribution v10: Check as a payment option of the POS Register (data only: the setting marks it done)
+        'database/migrations/2027_05_17_pos_check_tender.sql' =>
+            ['SELECT COUNT(*) FROM settings WHERE setting_key = \'pos_check_tender\'', 1],
+        // distribution v11: the POS Sales - Detailed DSP Report (data only: its page)
+        'database/migrations/2027_05_31_pos_dsp_report.sql' =>
+            ['SELECT COUNT(*) FROM pages WHERE page_key = \'rpt.pos_sales_dsp\'', 1],
     ];
 
     private static ?array $pending = null;

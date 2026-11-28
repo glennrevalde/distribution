@@ -504,6 +504,208 @@ Report::define('pos_sales_txn', [
     },
 ]);
 
+// ------------------------------------------------------------------ v11: POS Sales - Detailed DSP Report
+
+/**
+ * The memo the counter writes itself on a sale charged to an account ("Charge sale at Naga Outlet Counter 1"):
+ * not a note of the cashier's, so the Memo column leaves it out
+ */
+function pos_dsp_auto_memo(string $memo, ?string $terminal): bool
+{
+    return $terminal !== null && $terminal !== '' && $memo === 'Charge sale at ' . $terminal;
+}
+
+/**
+ * The quantity, unit and price a line was sold in: [qty, unit, price]. The unit of measure it was sold in (a pack,
+ * a box of 6) when that quantity at that price makes the line; otherwise the item's own unit, so a crate sold by the
+ * kilo shows the kilos weighed at the kilo price.
+ */
+function pos_dsp_qty(array $l): array
+{
+    $q = (float)$l['qty'];
+    $r = (float)$l['rate'];
+    $uq = (float)($l['uom_qty'] ?? 0);
+    $ur = (float)($l['uom_rate'] ?? 0);
+    if (abs($uq) > 0.000001 && abs($uq * $ur - $q * $r) < 0.01 + abs($q * $r) * 0.0001) {
+        return [$uq, (string)(($l['unit'] ?? '') !== '' ? $l['unit'] : ($l['item_unit'] ?? '')), $ur];
+    }
+    return [$q, (string)(($l['item_unit'] ?? '') !== '' ? $l['item_unit'] : ($l['unit'] ?? '')), $r];
+}
+
+/**
+ * POS Sales - Detailed DSP Report: every item sold at the counter, one line per item, in the order of the sales.
+ * The sales paid at the counter (POS Register and FB POS), the sales charged to a customer's account at the counter
+ * (Payment Mode: Credit) and the returns (negative). Voided and suspended sales are left out.
+ *   Total Product Price  the line's amount, net of discount and of VAT
+ *   Ave. Cost            the item's average cost on the sale: Total Product Cost / Qty
+ *   Total Product Cost   the cost of the line (what it took out of inventory)
+ *   Margin               Total Product Price less Total Product Cost
+ * An item group sold is one line (the group, how many, its price); filtered by an item, the item is shown wherever
+ * it was sold, in a group too.
+ */
+Report::define('pos_sales_dsp', [
+    'filters' => ['range', 'site', 'terminal', 'cashier', 'item', 'customer'],
+    'filter_order' => ['site', 'terminal', 'cashier', 'item', 'customer'],
+    'default_dates' => 'today',
+    // printed sideways, like the sheet it follows, and headed the same way in the spreadsheet
+    // codes, numbers and names keep to one line; the item description, memo and customer take the room left
+    'layout_defaults' => ['orientation' => 'landscape', 'font' => 'small', 'col_wrap' => 1,
+        'colw' => 'item_desc:wide,customer:normal,memo:normal,date:narrow,time:narrow,item_code:narrow,payment:narrow,doc_no:narrow,txn_no:narrow,price:narrow,ave_cost:narrow,qty:narrow,unit:narrow,'
+            . 'disc:narrow,total_price:narrow,total_cost:narrow,margin:narrow,vat:narrow,gross:narrow,cashier:narrow,terminal:narrow'],
+    'export_heading' => true,
+    'basis' => function (array $f): string {
+        $long = fn(string $d): string => date('F j, Y', strtotime($d));
+        $parts = [];
+        if (!empty($f['site_id'])) {
+            $parts[] = 'Site: ' . DB::value('SELECT name FROM sites WHERE id = :id', ['id' => $f['site_id']]);
+        }
+        if (!empty($f['terminal_id'])) {
+            $parts[] = 'Terminal: ' . DB::value('SELECT name FROM pos_terminals WHERE id = :id', ['id' => $f['terminal_id']]);
+        }
+        if (!empty($f['user_id'])) {
+            $parts[] = 'Cashier: ' . DB::value("SELECT COALESCE(NULLIF(full_name, ''), username) FROM users WHERE id = :id", ['id' => $f['user_id']]);
+        }
+        if (!empty($f['item_id'])) {
+            $parts[] = 'Item: ' . DB::value("SELECT CONCAT(code, ' ', name) FROM items WHERE id = :id", ['id' => $f['item_id']]);
+        }
+        if (!empty($f['customer_id'])) {
+            $parts[] = 'Customer: ' . DB::value('SELECT name FROM customers WHERE id = :id', ['id' => $f['customer_id']]);
+        }
+        return 'From ' . $long($f['from']) . ' To: ' . $long($f['to']) . ($parts ? '. ' . implode(', ', $parts) : '');
+    },
+    'run' => function (array $f): array {
+        $lines = Report::salesLines($f['from'], $f['to'], ['pos_counter' => true, 'terminal_id' => $f['terminal_id'], 'site_id' => $f['site_id'],
+            'created_by' => $f['user_id'] ?? null, 'item_id' => $f['item_id'] ?? null, 'customer_id' => $f['customer_id'] ?? null]);
+        $ids = array_values(array_unique(array_map(fn($l) => (int)$l['txn_id'], $lines)));
+        $head = [];
+        $paid = [];
+        if ($ids) {
+            [$in, $p] = DB::in('dt', $ids);
+            foreach (DB::all("SELECT t.id, t.memo, t.created_at, COALESCE(NULLIF(u.full_name, ''), u.username) AS cashier, pt.name AS terminal
+                                FROM transactions t
+                                LEFT JOIN users u ON u.id = t.created_by
+                                LEFT JOIN pos_terminals pt ON pt.id = t.terminal_id
+                               WHERE t.id IN $in", $p) as $h) {
+                $head[(int)$h['id']] = $h;
+            }
+            // the payment types of each sale, in the order they were taken
+            [$in, $p] = DB::in('dp', $ids);
+            foreach (DB::all("SELECT pv.txn_id, pm.name FROM pos_tenders pv JOIN payment_methods pm ON pm.id = pv.payment_method_id
+                               WHERE pv.txn_id IN $in ORDER BY pv.id", $p) as $r) {
+                $paid[(int)$r['txn_id']][(string)$r['name']] = true;
+            }
+        }
+        $sites = DB::pairs('SELECT id, name FROM sites');
+        $groups = [];
+        $mode = function (array $l) use ($paid): string {
+            $names = array_keys($paid[(int)$l['txn_id']] ?? []);
+            if ($l['txn_type'] === 'invoice') {
+                return 'Credit';                   // charged to the customer's account at the counter
+            }
+            if ($l['txn_type'] === 'pos_return') {
+                return $names ? implode(', ', $names) . ' refund' : 'Refund';
+            }
+            return implode(', ', $names);
+        };
+        $collapse = empty($f['item_id']);
+        $rows = [];
+        $at = [];
+        foreach ($lines as $l) {
+            $tid = (int)$l['txn_id'];
+            $h = $head[$tid] ?? [];
+            $sgn = (int)$l['sgn'];
+            $memo = trim((string)($h['memo'] ?? ''));
+            if ($l['txn_type'] === 'invoice' && pos_dsp_auto_memo($memo, $h['terminal'] ?? null)) {
+                $memo = '';
+            }
+            $base = [
+                'date' => $l['txn_date'], 'payment' => $mode($l), 'memo' => $memo, 'doc_no' => (string)($l['receipt_no'] ?: $l['txn_no']),
+                'customer' => $l['customer_id'] ? $l['customer_label'] : 'Walk-in', 'cashier' => (string)($h['cashier'] ?? ''),
+                'time' => (string)($h['created_at'] ?? ''), 'txn_no' => (string)$l['txn_no'], 'site' => (string)($sites[(int)$l['site_id']] ?? ''),
+                'terminal' => (string)($h['terminal'] ?? ''),
+                '_links' => ['doc_no' => Report::txnLink(['txn_type' => $l['txn_type'], 'txn_id' => $tid])],
+            ];
+            $amt = (float)$l['s_amount'];
+            $cost = (float)$l['s_cost'];
+            $disc = $sgn * (float)$l['discount_amount'];
+            $vat = $sgn * (float)($l['tax_amount'] ?? 0);
+            $gref = (int)($l['group_ref'] ?? 0);
+            $gid = (int)($l['group_item_id'] ?? 0);
+            if ($gid && !isset($groups[$gid])) {
+                $groups[$gid] = DB::row('SELECT code, name, unit FROM items WHERE id = :id', ['id' => $gid]) ?: ['code' => '', 'name' => 'Item group', 'unit' => ''];
+            }
+            if ($collapse && $gref && $gid) {
+                // an item group sold: one line, the group at its price (its items and the price variance added up)
+                $k = $tid . '|' . $gref;
+                if (!isset($at[$k])) {
+                    $rows[] = $base + ['item_code' => (string)$groups[$gid]['code'], 'item_desc' => (string)$groups[$gid]['name'],
+                        'price' => (float)($l['group_rate'] ?? 0), 'qty' => $sgn * (float)($l['group_qty'] ?? 0), 'unit' => (string)($groups[$gid]['unit'] ?? ''),
+                        'total_price' => 0.0, 'total_cost' => 0.0, 'disc' => 0.0, 'vat' => 0.0];
+                    $at[$k] = array_key_last($rows);
+                }
+                $rows[$at[$k]]['total_price'] += $amt;
+                $rows[$at[$k]]['total_cost'] += $cost;
+                $rows[$at[$k]]['disc'] += $disc;
+                $rows[$at[$k]]['vat'] += $vat;
+                continue;
+            }
+            [$q, $unit, $price] = pos_dsp_qty($l);
+            $desc = (string)($l['item_name'] ?: $l['description']);
+            if ($gid) {
+                $desc .= ' (in ' . $groups[$gid]['name'] . ')';
+            }
+            $rows[] = $base + ['item_code' => (string)($l['item_code'] ?? ''), 'item_desc' => $desc, 'price' => $price, 'qty' => $sgn * $q, 'unit' => $unit,
+                'total_price' => $amt, 'total_cost' => $cost, 'disc' => $disc, 'vat' => $vat];
+        }
+        $tot = ['date' => 'TOTAL', 'total_price' => 0.0, 'total_cost' => 0.0, 'margin' => 0.0, 'disc' => 0.0, 'vat' => 0.0, 'gross' => 0.0];
+        foreach ($rows as &$r) {
+            foreach (['total_price', 'total_cost', 'disc', 'vat'] as $x) {
+                $r[$x] = r2($r[$x]);
+            }
+            $r['ave_cost'] = abs($r['qty']) > 0.000001 ? round($r['total_cost'] / $r['qty'], 4) : 0.0;
+            $r['margin'] = r2($r['total_price'] - $r['total_cost']);
+            $r['gross'] = r2($r['total_price'] + $r['vat']);
+            foreach (['total_price', 'total_cost', 'margin', 'disc', 'vat', 'gross'] as $x) {
+                $tot[$x] += $r[$x];
+            }
+        }
+        unset($r);
+        foreach (['total_price', 'total_cost', 'margin', 'disc', 'vat', 'gross'] as $x) {
+            $tot[$x] = r2($tot[$x]);
+        }
+        return [
+            'columns' => [
+                ['key' => 'date', 'label' => 'Date', 'type' => 'date'],
+                ['key' => 'time', 'label' => 'Time', 'type' => 'datetime', 'optional' => true],
+                ['key' => 'item_code', 'label' => 'Item Code'],
+                ['key' => 'item_desc', 'label' => 'Item Description'],
+                ['key' => 'payment', 'label' => 'Payment Mode'],
+                ['key' => 'memo', 'label' => 'Memo'],
+                ['key' => 'doc_no', 'label' => 'DR No./Invoice No.'],
+                ['key' => 'txn_no', 'label' => 'Transaction No.', 'optional' => true],
+                ['key' => 'customer', 'label' => 'Customer Name'],
+                ['key' => 'price', 'label' => 'Price', 'type' => 'money'],
+                ['key' => 'ave_cost', 'label' => 'Ave. Cost', 'type' => 'money', 'sensitive' => 'cost', 'export_decimals' => 4],
+                ['key' => 'qty', 'label' => 'Qty', 'type' => 'qty'],
+                ['key' => 'unit', 'label' => 'Unit of Measure'],
+                ['key' => 'disc', 'label' => 'Discount', 'type' => 'money', 'optional' => true],
+                ['key' => 'total_price', 'label' => 'Total Product Price', 'type' => 'money'],
+                ['key' => 'total_cost', 'label' => 'Total Product Cost', 'type' => 'money', 'sensitive' => 'cost'],
+                ['key' => 'margin', 'label' => 'Margin', 'type' => 'money', 'sensitive' => 'cost'],
+                ['key' => 'vat', 'label' => 'VAT', 'type' => 'money', 'optional' => true],
+                ['key' => 'gross', 'label' => 'Total with VAT', 'type' => 'money', 'optional' => true],
+                ['key' => 'cashier', 'label' => 'Cashier'],
+                ['key' => 'site', 'label' => 'Site', 'optional' => true],
+                ['key' => 'terminal', 'label' => 'Terminal', 'optional' => true],
+            ],
+            'rows' => $rows,
+            'totals' => $tot,
+            'notes' => 'One line per item sold at the counter. Payment Mode is how the sale was paid; Credit is a sale charged to the customer\'s account. '
+                . 'Returns are negative. Total Product Price is net of discounts and VAT, and Margin is Total Product Price less Total Product Cost.',
+        ];
+    },
+]);
+
 // ------------------------------------------------------------------ v38: Cash Count Sheet (Point of Sale > Reports)
 
 /** The completed shifts the Shift filter offers, newest first (of the cashier chosen, or of the user alone) */

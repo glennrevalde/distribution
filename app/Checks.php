@@ -101,6 +101,7 @@ final class Checks
     {
         return DB::row(
             'SELECT c.*, cu.name AS customer_name, u.full_name AS received_by_name, pm.name AS method_name, t.txn_no AS payment_no, t.is_voided AS payment_void,
+                    t.txn_type AS payment_type, t.receipt_no AS payment_receipt,
                     tm.name AS terminal_name, rt.txn_no AS return_no, rt.is_voided AS return_void
                FROM customer_checks c JOIN customers cu ON cu.id = c.customer_id
                LEFT JOIN users u ON u.id = c.created_by LEFT JOIN payment_methods pm ON pm.id = c.payment_method_id
@@ -218,6 +219,36 @@ final class Checks
         ]);
     }
 
+    /**
+     * v10: a check handed over for a POS sale: one tender of the sale (it may be paid in part with cash or a bank). Only a
+     * check dated on or before the sale is taken for goods; it is kept with the sale (On Date), for the amount of its tender.
+     */
+    public static function attachTender(int $saleId, array $d, float $amount): int
+    {
+        $t = Txn::load($saleId);
+        if (!$t['customer_id']) {
+            fail('Choose the customer paying by check.');
+        }
+        self::assertUnique((int)$t['customer_id'], (string)$d['bank'], (string)$d['check_no']);
+        return DB::insert('customer_checks', [
+            'customer_id' => (int)$t['customer_id'], 'payment_txn_id' => $saleId, 'source' => 'pos',
+            'terminal_id' => $t['terminal_id'], 'pos_shift_id' => $t['pos_shift_id'], 'site_id' => $t['site_id'],
+            'bank' => $d['bank'], 'check_no' => $d['check_no'], 'check_date' => $d['check_date'], 'amount' => r2($amount),
+            'received_date' => $t['txn_date'], 'status' => 'on_date', 'recorded_at' => date('Y-m-d H:i:s'),
+            'payment_method_id' => $d['payment_method_id'] ?? null, 'account_id' => $d['account_id'] ?? null, 'class_id' => $t['class_id'] ?? null,
+            'memo' => 'POS sale ' . ($t['receipt_no'] ?: $t['txn_no']), 'created_by' => Auth::id(),
+        ]);
+    }
+
+    /** v10: every check of a transaction (a POS sale can take more than one) */
+    public static function forTxn(int $txnId): array
+    {
+        if (!self::ready()) {
+            return [];
+        }
+        return DB::all('SELECT * FROM customer_checks WHERE payment_txn_id = :t ORDER BY id', ['t' => $txnId]);
+    }
+
     /** A payment no longer paid by check (edited to another payment type): its check leaves the registry */
     public static function detach(int $paymentId): void
     {
@@ -238,7 +269,7 @@ final class Checks
             return [];
         }
         $out = [];
-        if ($t['txn_type'] === 'payment') {
+        if (in_array($t['txn_type'], ['payment', 'pos_sale'], true)) {
             $c = DB::row("SELECT status FROM customer_checks WHERE payment_txn_id = :t AND status = 'returned' LIMIT 1", ['t' => $t['id']]);
             if ($c) {
                 $out[] = 'Its check is marked Returned on the Check Registry. Undo that there first.';

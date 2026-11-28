@@ -605,7 +605,7 @@ function load_demo_data(): void
     $term = (int)DB::value("SELECT id FROM pos_terminals WHERE code = 'POS-01'");
     $cashier = $user('cashier1');
     $super = $user('supervisor');
-    $posSale = function (int $shiftId, string $date, array $rows, array $tenders, ?int $customer = null, float $tendered = 0) use ($term, $not, $sales, $class) {
+    $posSale = function (int $shiftId, string $date, array $rows, array $tenders, ?int $customer = null, float $tendered = 0, ?string $memo = null) use ($term, $not, $sales, $class) {
         $lines = $sales($rows, $customer, $not);
         foreach ($lines as &$l) {
             $l['site_id'] = $not;
@@ -616,7 +616,7 @@ function load_demo_data(): void
             $total += $l['amount'] + $l['tax_amount'];
         }
         $total = r2($total);
-        $base = ['txn_date' => $date, 'site_id' => $not, 'terminal_id' => $term, 'pos_shift_id' => $shiftId, 'customer_id' => $customer, 'class_id' => $class['Naga Outlet']];
+        $base = ['txn_date' => $date, 'site_id' => $not, 'terminal_id' => $term, 'pos_shift_id' => $shiftId, 'customer_id' => $customer, 'class_id' => $class['Naga Outlet'], 'memo' => $memo];
         $receipt = Pos::nextReceipt($term);
         $sid = Txn::save('pos_sale', $base + ['status' => 'suspended', 'receipt_no' => $receipt], $lines, null, ['audit_action' => 'start']);
         $left = $total;
@@ -705,6 +705,25 @@ function load_demo_data(): void
             'payment_method_id' => $chkM, 'account_id' => PayTypes::account($chkM, null, true), 'class_id' => $class['Naga Outlet'], 'memo' => 'Received at Naga Outlet Counter 1',
             'apply' => [['id' => (int)$lolaDocs[0]['id'], 'amount' => r2((float)$lolaDocs[0]['open_balance'])]]]);
     }
+    // v10: a counter sale paid by check (dated today): the check goes on Customer Checks with the sale
+    $grillC = $cust('Legazpi Grill House');
+    $chkSale = $posSale($shift2, today(), [$kgLine('BBD-FC', $not, 3.5), $line('BLD', 1)], [[$chkM, 'full']], $grillC, 0, 'Delivered early');
+    $chkTotal = (float)Txn::load($chkSale)['total'];
+    DB::run('UPDATE pos_tenders SET reference = :r WHERE txn_id = :t AND payment_method_id = :m', ['r' => 'UnionBank no. 0207731, ' . fdate(today()), 't' => $chkSale, 'm' => $chkM]);
+    Checks::attachTender($chkSale, ['check_date' => today(), 'check_no' => '0207731', 'bank' => 'UnionBank', 'payment_method_id' => $chkM,
+        'account_id' => PayTypes::account($chkM, null, true)], $chkTotal);
+    // v11: a sale charged to an account customer at the counter (Credit on the POS Sales - Detailed DSP Report)
+    $sunC = $cust('Sunrise Supermart');
+    $sunRow = DB::row('SELECT * FROM customers WHERE id = :id', ['id' => $sunC]);
+    $chLines = $sales([$kgLine('DRM-FZ', $not, 8.5), $kgLine('LVR-FZ', $not, 4), $kgLine('BLB-250', $not, 6)], $sunC, $not);
+    foreach ($chLines as &$cl) {
+        $cl['site_id'] = $not;
+    }
+    unset($cl);
+    Txn::save('invoice', ['txn_date' => today(), 'site_id' => $not, 'terminal_id' => $term, 'pos_shift_id' => $shift2, 'customer_id' => $sunC,
+        'class_id' => $class['Naga Outlet'], 'account_id' => Accts::get('ar'), 'terms_id' => $sunRow['terms_id'],
+        'due_date' => Txn::dueDate(today(), $sunRow['terms_id'] ? (int)$sunRow['terms_id'] : null), 'billing_address' => $sunRow['billing_address'],
+        'sales_rep_id' => $sunRow['sales_rep_id'], 'memo' => 'Charge sale at Naga Outlet Counter 1', 'receipt_no' => Pos::nextReceipt($term)], $chLines);
     // a post-dated check received on Receive Payments by the A/R clerk
     Auth::actAs($user('arclerk'));
     $sunDocs = array_slice(Balances::openReceivables($cust('Sunrise Supermart')), 0, 2);

@@ -1500,7 +1500,7 @@
 <li>A payment whose check was marked Returned cannot be voided until the Returned is undone on <a href="#pg-cust-checks">Customer Checks</a>; a payment whose check is Cleared or Returned keeps its check details and amount.</li>
 </ul>
 <h2 id="pg-cust-checks">Customer Checks<a class="man-hash" href="#pg-cust-checks" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
-<p>Every check received from a customer, at the POS or on Receive Payments, with its status. It is where a check is marked <strong>Cleared</strong> or <strong>Returned</strong> after it was deposited. The printable list is the <a href="#pg-rpt-check_registry">Check Registry</a>.</p>
+<p>Every check received from a customer, at the POS (for a sale, or for an account balance) or on Receive Payments, with its status. It is where a check is marked <strong>Cleared</strong> or <strong>Returned</strong> after it was deposited. The printable list is the <a href="#pg-rpt-check_registry">Check Registry</a>.</p>
 <p><strong>Where to find it:</strong> Customers &gt; Customer Checks. Also from a payment paid by check, from the Check Registry, and from Payment Types &amp; G.L. Accounts.</p>
 <div class="table-responsive man-table"><table class="table table-sm">
 <thead>
@@ -1587,7 +1587,7 @@
 </tr>
 </tbody>
 </table></div>
-<ul><li>The payment and the invoices it paid stay as they were; the customer owes the amount again through the charge.</li><li>A Cleared or Returned check is not changed from Receive Payments, and the charge of a returned check is voided only by <strong>Set back</strong>.</li><li>A user limited to some sites sees the checks taken at the counters of those sites, and the checks of Receive Payments.</li><li>As delivered, those who receive payments may use it; those who make bank deposits may mark checks Cleared or Returned.</li></ul>
+<ul><li>The payment and the invoices it paid stay as they were; the customer owes the amount again through the charge. A check given for a POS sale shows <strong>The sale it paid</strong> with its items; when it is returned, the sale stays as it was and the charge is the customer's.</li><li>A Cleared or Returned check is not changed from Receive Payments, and the charge of a returned check is voided only by <strong>Set back</strong>.</li><li>A user limited to some sites sees the checks taken at the counters of those sites, and the checks of Receive Payments.</li><li>As delivered, those who receive payments may use it; those who make bank deposits may mark checks Cleared or Returned.</li></ul>
 <h2 id="pg-cust-credit_memos">Create Credit Memos/Refunds<a class="man-hash" href="#pg-cust-credit_memos" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
 <p>A credit memo reduces what a customer owes: for goods returned, a price correction or an allowance. The credit can be kept for later, applied to an invoice at once, or paid back as a refund. This page also records refunds of overpayments.</p>
 <p><strong>Where to find it:</strong> Customers &gt; Create Credit Memos/Refunds. Also <strong>Credit memo</strong> in the Customer Center, and <strong>Create Credit Memos/Refunds</strong> under Quick actions on the Home dashboard.</p>

@@ -57,6 +57,11 @@ final class ReportPdf
             $label = (string)$c['label'];
             $longest = max(array_map(fn($w) => $pdf->textWidth($w, $fs, true), preg_split('/\s+/', $label) ?: [$label]));
             $need[$i] = max($longest, min($pdf->textWidth($label, $fs, true), $pdf->textWidth($label, $fs, true) / 2 + 10)) + 8;
+            // wide enough for the heading to fit on its two lines ("Total Product Price" broke into three, v11)
+            $full = $pdf->textWidth($label, $fs, true) + 8;
+            while ($need[$i] < $full && count($pdf->wrap($label, $need[$i] - 6, $fs, true)) > 2) {
+                $need[$i] += 2;
+            }
         }
         foreach (array_slice($rows, 0, 400) as $r) {
             $spanRow = preg_match('/(^| )(group-row)( |$)/', (string)($r['_class'] ?? ''));
@@ -72,12 +77,14 @@ final class ReportPdf
         }
         $sum = array_sum($need);
         if ($sum > $avail) {
-            // the text columns give way first, then all of them
-            $textSum = array_sum(array_filter($need, fn($w, $i) => !$num($cols[$i]), ARRAY_FILTER_USE_BOTH));
+            // the text columns give way first, then all of them; a column set Narrow (one line on screen: a date,
+            // a code, a number) keeps its width while the longer text gives way (v11)
+            $gives = fn(int $i): bool => !$num($cols[$i]) && ($cols[$i]['_width'] ?? '') !== 'narrow';
+            $textSum = array_sum(array_filter($need, fn($w, $i) => $gives($i), ARRAY_FILTER_USE_BOTH));
             $over = $sum - $avail;
-            if ($textSum > $over + 40 * count(array_filter($cols, fn($c) => !$num($c)))) {
+            if ($textSum > $over + 40 * count(array_filter(array_keys($cols), $gives))) {
                 foreach ($need as $i => $w) {
-                    if (!$num($cols[$i])) {
+                    if ($gives($i)) {
                         $need[$i] = $w - $over * ($w / $textSum);
                     }
                 }

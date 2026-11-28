@@ -119,6 +119,8 @@ The system serves any number of companies. Each has its **own database**, so no 
 
 - **Payment Types & G.L. Accounts** (Point of Sale → Setup): every payment type (Cash, Check, BPI, Metrobank, EastWest, Gotymebank, BOC, GCash ...) with the General Ledger account it is debited to, at the POS and on every payment form.
 - **Customer paying an account balance** at the POS: the customer's outstanding invoices to tick, then the payment details.
+- **Check on the POS** (v10): a sale can be paid by check, dated today or earlier, from a customer on the list.
+- **POS Sales - Detailed DSP Report** (v11, Point of Sale → Reports): every item sold at the counter, one line per item, with its payment mode (Credit for a charge sale), memo, DR / invoice number, customer, price, average cost, quantity, unit, total price, total cost, margin and cashier.
 - **Checks**: date, number, bank and amount. Post-dated checks wait as Pending (Receipt of Post Dated Check on the cashier's reports) and become payments, with their journal entries, on their date. **Customer Checks** marks them Cleared or Returned; the **Check Registry** lists them.
 
 ### Van stores, outlets and shortages (Inventory)
@@ -131,7 +133,37 @@ The system serves any number of companies. Each has its **own database**, so no 
 
 The User's Manual (Help button on every page) has a chapter on all of this: **8. Distribution and Crates**.
 
-### Updating from the previous version (v9)
+### Updating from the previous version (v11)
+
+One small database update, `database/migrations/2027_05_31_pos_dsp_report.sql`, adds the report page **Point of Sale → Reports → POS Sales - Detailed DSP Report** and gives it to the roles that already have POS Sales by Transaction No. (detail) or POS Sales by Item (in the demo: Accountant, POS Supervisor, Auditor). No table or column is added and no record changes. It is written for MySQL 5.5 and can be run twice safely. Run `2027_05_17_pos_check_tender.sql` (v10) first if it is not in yet; **Database updates** runs them in order.
+
+1. Back up every company database.
+2. Copy the new program files over the old ones.
+3. Log in as `superadmin` and open **Database updates**: press **Update all companies**. Without the platform, import the file into each company database in phpMyAdmin (Import).
+
+What is new:
+
+- **POS Sales - Detailed DSP Report** (Point of Sale → Reports, under POS Sales by Transaction No.), in the format of the company's DSP sheet: **Date, Item Code, Item Description, Payment Mode, Memo, DR No./Invoice No., Customer Name, Price, Ave. Cost, Qty, Unit of Measure, Total Product Price, Total Product Cost, Margin, Cashier**, one line per item, and a **TOTAL** line with the price, cost and margin. Headed with the company name, the title and *From ... To: ...*.
+- What it lists: every sale at the POS Register and the FB POS. **Payment Mode** is the payment type (Cash, BPI, GCash, Check ...; a split payment names each), **Credit** for a sale charged to the customer's account at the counter, and a return is a negative line ("Cash refund"). Voided and suspended sales are left out. An item group is one line at the group's price. A crate sold by the kilo shows the kilos and the kilo price.
+- **Total Product Price** is the line's amount (after discounts, before VAT); **Ave. Cost** is the cost of the line divided by its quantity; **Total Product Cost** is what the line took out of inventory; **Margin** = Total Product Price − Total Product Cost. The cost columns are shown only to users who may view costs.
+- Filters: **Site, Terminal, Cashier, Item, Customer** and the dates (Today to start with). Print and Save as PDF come out sideways; **Export to spreadsheet** keeps the heading rows above the columns. Modify Report adds Time, Transaction No., Discount, VAT, Total with VAT, Site and Terminal.
+- The cashier's **Note** on the register is now kept on a sale charged to an account too, so it shows in the Memo column.
+
+### Updating from v10
+
+One small database update, `database/migrations/2027_05_17_pos_check_tender.sql`, puts the payment type **Check** on the POS Register and the FB POS (once: if you take it off the POS later, running the file again leaves it off). No table or column is added. It is written for MySQL 5.5 and can be run twice safely. Run `2027_05_03_payment_types_checks.sql` (v9) first if it is not in yet; **Database updates** runs them in order.
+
+1. Back up every company database.
+2. Copy the new program files over the old ones.
+3. Log in as `superadmin` and open **Database updates**: press **Update all companies**. Without the platform, import the file into each company database in phpMyAdmin (Import).
+
+What is new:
+
+- **Check as a payment option of the POS Register and the FB POS**, last under the other options. A Check amount opens the check's **Check date**, **Check number** and **Bank**, as on *Customer paying an account balance*. The sale can be paid by check alone or with cash (the change comes from the cash) or a bank.
+- **Only a check dated today or earlier is accepted for a sale** (the goods leave the store at once), and only from a customer on the list; the register says so and stops the sale otherwise. A post-dated check still pays an account balance.
+- The check goes to the Check payment type's G.L. account (Undeposited Funds unless linked otherwise), is listed with the payments on **Make Deposits**, and is kept with the sale on **Customer Checks** and the **Check Registry** (On Date), where it is marked Cleared or Returned. The receipt shows the check's bank, number and date.
+
+### Updating from v9
 
 One database update, `database/migrations/2027_05_03_payment_types_checks.sql`. It is written for MySQL 5.5 and can be run twice safely. It:
 

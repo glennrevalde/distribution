@@ -544,11 +544,13 @@ function json_out($data, int $code = 200): never
  * A list or report "exported to spreadsheet": sent as an Excel workbook (.xlsx), with the column names bold and
  * frozen on row 1 and a filter on them, numbers as numbers and dates as dates. A workbook keeps its columns and
  * its accented letters whatever program or regional setting opens it, which a CSV does not.
+ * $top: rows above the column names, [[text, 'center_bold'|'center'|'bold'|'note'], ...] (a report's heading, v11);
+ * the column names are then frozen under them.
  */
-function csv_download(string $filename, array $header, array $rows, ?string $sheet = null): never
+function csv_download(string $filename, array $header, array $rows, ?string $sheet = null, array $top = []): never
 {
     $sheet = $sheet ?? ucfirst(trim(str_replace('_', ' ', preg_replace('/\.(csv|txt|xlsx)$/i', '', basename($filename)))));
-    Xlsx::download($filename, [['name' => mb_substr(preg_replace('/\s+\d{4}-?\d{2}-?\d{2}.*$/', '', $sheet) ?: 'Export', 0, 31), 'head' => $header, 'rows' => $rows, 'filter' => true]]);
+    Xlsx::download($filename, [['name' => mb_substr(preg_replace('/\s+\d{4}-?\d{2}-?\d{2}.*$/', '', $sheet) ?: 'Export', 0, 31), 'head' => $header, 'rows' => $rows, 'filter' => true, 'title' => $top]]);
 }
 
 /** The same rows as a plain CSV (UTF-8, commas): the CSV import template, for programs that do not open Excel workbooks */

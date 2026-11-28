@@ -287,7 +287,9 @@ if (is_post()) {
                 'account_id' => Accts::get('ar'), 'terms_id' => $cust['terms_id'],
                 'due_date' => Txn::dueDate(today(), $cust['terms_id'] ? (int)$cust['terms_id'] : null),
                 'billing_address' => $cust['billing_address'], 'sales_rep_id' => $cust['sales_rep_id'],
-                'memo' => 'Charge sale at ' . $terminal['name'], 'receipt_no' => Pos::nextReceipt((int)$terminal['id']),
+                // v11: the cashier's note is kept on a charge sale too (the Memo of the POS Sales - Detailed DSP Report)
+                'memo' => trim((string)p('memo')) !== '' ? mb_substr(trim((string)p('memo')), 0, 255) : 'Charge sale at ' . $terminal['name'],
+                'receipt_no' => Pos::nextReceipt((int)$terminal['id']),
             ], $lines, null, $extra);
             if ($recall) {
                 Txn::delete((int)$recall['id'], 'Suspended sale completed as a charge invoice');
@@ -308,6 +310,7 @@ if (is_post()) {
             $nonCash = 0.0;
             $rowsT = [];
             $cashMethod = null;
+            $saleChecks = [];   // v10: the checks given for the sale (dated today or earlier), with their tender's amount
             foreach ($tenders as $tn) {
                 $mid = (int)($tn['method_id'] ?? 0);
                 $amt = r2(to_num($tn['amount'] ?? 0));
@@ -317,13 +320,20 @@ if (is_post()) {
                 if ($mById[$mid]['method_type'] === 'cash') {
                     $cashTendered += $amt;
                     $cashMethod = $mid;
+                } elseif ($mById[$mid]['method_type'] === 'check' && Checks::ready()) {
+                    // v10: Check, as on a customer paying an account balance: its date, number and bank
+                    $chk = PosPayments::saleCheck((array)$tn, $customerId, (string)$mById[$mid]['name']);
+                    $nonCash += $amt;
+                    $rowsT[] = ['payment_method_id' => $mid, 'amount' => $amt,
+                        'reference' => mb_substr($chk['bank'] . ' no. ' . $chk['check_no'] . ', ' . fdate($chk['check_date']), 0, 60)];
+                    $saleChecks[] = $chk + ['amount' => $amt, 'payment_method_id' => $mid, 'account_id' => PayTypes::account($mid, (int)$terminal['cash_account_id'], true)];
                 } else {
                     $nonCash += $amt;
                     $rowsT[] = ['payment_method_id' => $mid, 'amount' => $amt, 'reference' => mb_substr((string)($tn['ref'] ?? ''), 0, 60) ?: null];
                 }
             }
             if ($nonCash > $total + 0.004) {
-                fail('Card, bank, e-wallet and voucher amounts are more than the total.');
+                fail('The check, bank, e-wallet and other non-cash amounts are more than the total.');
             }
             $cashNeeded = r2($total - $nonCash);
             if ($cashTendered + 0.004 < $cashNeeded) {
@@ -334,17 +344,22 @@ if (is_post()) {
             }
             $change = r2($cashTendered - $cashNeeded);
             $receiptNo = $recall['receipt_no'] ?? null ?: Pos::nextReceipt((int)$terminal['id']);
-            $id = DB::tx(function () use ($base, $hApprover, $lines, $recall, $extra, $rowsT, $cashTendered, $nonCash, $change, $receiptNo) {
+            $id = DB::tx(function () use ($base, $hApprover, $lines, $recall, $extra, $rowsT, $cashTendered, $nonCash, $change, $receiptNo, $saleChecks) {
                 // tenders must exist before posting, so create the sale as suspended first, then complete it
                 $sid = Txn::save('pos_sale', $base + $hApprover + ['status' => 'suspended', 'receipt_no' => $receiptNo], $lines, $recall ? (int)$recall['id'] : null, $extra + ['audit_action' => $recall ? 'recall' : 'start']);
                 DB::run('DELETE FROM pos_tenders WHERE txn_id = :t', ['t' => $sid]);
                 foreach ($rowsT as $r) {
                     DB::insert('pos_tenders', $r + ['txn_id' => $sid]);
                 }
-                return Txn::save('pos_sale', $base + $hApprover + [
+                $done = Txn::save('pos_sale', $base + $hApprover + [
                     'status' => 'completed', 'receipt_no' => $receiptNo, 'amount_tendered' => r2($cashTendered + $nonCash), 'change_given' => $change,
                     'payment_method_id' => $rowsT[0]['payment_method_id'] ?? null, 'memo' => p('memo') ?: null,
                 ], $lines, $sid, $extra + ['audit_action' => 'sale']);
+                // v10: each check goes on Customer Checks with the sale (On Date), for its tender's amount
+                foreach ($saleChecks as $chk) {
+                    Checks::attachTender($done, $chk, (float)$chk['amount']);
+                }
+                return $done;
             });
             // the next sale starts blank, except for the customer and the class, which stay as they were
             $_SESSION['pos_keep'] = ['terminal_id' => (int)$terminal['id'], 'customer_id' => $customerId ?: null, 'class_id' => $base['class_id'] ?? null];
@@ -476,6 +491,8 @@ $methods = DB::all('SELECT * FROM payment_methods WHERE is_active = 1 ORDER BY i
 $posMethods = array_values(array_filter($methods, fn($m) => array_key_exists('show_in_pos', $m)
     ? (int)$m['show_in_pos'] === 1
     : !in_array($m['method_type'], ['check', 'bank_transfer'], true)));
+// v10: Check comes last, under the other payment options, with its date, number and bank
+usort($posMethods, fn($x, $y) => [(int)($x['method_type'] === 'check'), (int)$x['id']] <=> [(int)($y['method_type'] === 'check'), (int)$y['id']]);
 
 // price levels: the customer chosen on the sale decides the prices, exactly as on invoices (Lookup::priceFor)
 $levels = [];
@@ -607,8 +624,9 @@ if ($fbMode) {
             <div class="input-group input-group-sm mb-1">
               <span class="input-group-text tender-name" title="<?= h($m['name']) ?>"><?= h($m['name']) ?></span>
               <input class="form-control text-end tender-amt" data-method="<?= (int)$m['id'] ?>" data-type="<?= h($m['method_type']) ?>" placeholder="0.00">
-              <?php if ($m['method_type'] !== 'cash'): ?><input class="form-control tender-ref" data-method="<?= (int)$m['id'] ?>" placeholder="Ref / approval no."><?php endif; ?>
+              <?php if ($m['method_type'] !== 'cash' && $m['method_type'] !== 'check'): ?><input class="form-control tender-ref" data-method="<?= (int)$m['id'] ?>" placeholder="Ref / approval no."><?php endif; ?>
             </div>
+            <?php if ($m['method_type'] === 'check' && Checks::ready()) { require __DIR__ . '/_check_tender.php'; } ?>
           <?php endforeach; ?>
         </div>
         <div class="d-flex justify-content-between mt-2"><span>Change</span><strong id="tChange">0.00</strong></div>
@@ -1069,6 +1087,15 @@ if ($fbMode) {
   const fmtQty = (v) => (Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : String(r4(v))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   form.addEventListener('submit', (e) => {
     const doing = document.getElementById('doField').value;
+    // v10: a check needs its date (today or earlier), number and bank, and a customer on the list
+    const chkErr = doing === 'complete' && window.PosCheck ? window.PosCheck.error(custSel && custSel.value ? custSel.value : '') : '';
+    if (chkErr) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (window.AppToast) window.AppToast(chkErr, 'warn'); else alert(chkErr);
+      window.PosCheck.focus();
+      return;
+    }
     const answered = form.elements.confirm_negative && form.elements.confirm_negative.value === '1';
     if (negativeAllowed && !answered && (doing === 'complete' || doing === 'charge') && window.AppNegStock) {
       const short = shortItems();
@@ -1083,7 +1110,7 @@ if ($fbMode) {
     const t = [];
     document.querySelectorAll('.tender-amt').forEach(i => {
       const ref = document.querySelector('.tender-ref[data-method="' + i.dataset.method + '"]');
-      if (num(i.value) > 0) t.push({method_id: +i.dataset.method, amount: num(i.value), ref: ref ? ref.value : ''});
+      if (num(i.value) > 0) t.push(Object.assign({method_id: +i.dataset.method, amount: num(i.value), ref: ref ? ref.value : ''}, window.PosCheck ? window.PosCheck.of(i.dataset.method) : {}));
     });
     document.getElementById('tenderField').value = JSON.stringify(t);
   });
@@ -1095,7 +1122,9 @@ if ($fbMode) {
     if (a && num(t.amount) > 0) a.value = num(t.amount).toFixed(2);
     const ref = document.querySelector('.tender-ref[data-method="' + (+t.method_id) + '"]');
     if (ref && t.ref) ref.value = t.ref;
+    if (window.PosCheck) window.PosCheck.restore(t);
   });
+  if (window.PosCheck) window.PosCheck.sync();
   applyCustomer(false);
   render();
 })();

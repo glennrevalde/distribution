@@ -233,6 +233,8 @@ return [
         'pos.payment_types'   => ['pos', 'Payment Types & G.L. Accounts', 'setup', 'Setup', 'pos/payment_types.php', [], 1],
         'pos.fb_menu'         => ['pos', 'FB POS Menu & Groups', 'setup', 'Setup', 'pos/fb_menu.php', [], 1],
         'rpt.pos_sales_txn'      => ['pos', 'POS Sales by Transaction No. (detail)', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_txn'], 1],
+        // v11: every item sold at the counter, one line per item, with its payment mode, cost and margin
+        'rpt.pos_sales_dsp'      => ['pos', 'POS Sales - Detailed DSP Report', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_dsp'], 1],
         'rpt.pos_sales_item'     => ['pos', 'POS Sales by Item', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_item'], 1],
         'rpt.pos_sales_item_group' => ['pos', 'POS Sales by Item Group', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_item_group'], 1],
         'rpt.pos_sales_category' => ['pos', 'POS Sales by Category', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_category'], 1],
