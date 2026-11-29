@@ -168,6 +168,9 @@ return [
         'inv.uom'              => ['inv', 'U/M Set List', 'list', 'Lists', 'inventory/uom.php', [], 1],
         'inv.formulas'         => ['inv', 'Processing Formulas (Multi-Output BOM)', 'list', 'Lists', 'inventory/formulas.php', [], 1],
         'inv.transfers'        => ['inv', 'Transfer Inventory', 'transaction', 'Transactions', 'inventory/transfers.php', [], 1],
+        // v12: what a DSP / cashier asks the warehouses for, and the dispatcher's allocation of it to the warehouses
+        'inv.dispatch_requests' => ['inv', 'Dispatch Requests', 'transaction', 'Transactions', 'inventory/dispatch_requests.php', [], 1],
+        'inv.dispatch_alloc'   => ['inv', 'Dispatch Allocation', 'transaction', 'Transactions', 'inventory/dispatch_alloc.php', [], 1],
         // v4 distribution: stock sent to a van or outlet, loose kilos put into crates on the way (Kilos to Crates)
         'inv.dispatch'         => ['inv', 'Dispatch Inventory', 'transaction', 'Transactions', 'inventory/dispatch.php', [], 1],
         // v2 distribution: a van or outlet sends back what is left; shrinkage is adjusted, shortage charged to the employee
@@ -200,6 +203,8 @@ return [
         // v8: Transfer Inventory and Dispatch Inventory, grouped by item code or by the site the stock left
         'rpt.transfer_item'    => ['inv', 'Transfers by Item Code', 'report', 'Transfer Reports', 'reports/run.php', ['report' => 'transfer_item'], 1],
         'rpt.transfer_site'    => ['inv', 'Transfers by Site', 'report', 'Transfer Reports', 'reports/run.php', ['report' => 'transfer_site'], 1],
+        // v12: what the DSPs asked for and were not sent (request less actual dispatch): the sales the stock could have made
+        'rpt.dispatch_unserved' => ['inv', 'Unserved Dispatch Requests', 'report', 'Transfer Reports', 'reports/run.php', ['report' => 'dispatch_unserved'], 1],
         'rpt.qoh_by_site'          => ['inv', 'Quantity on Hand by Site', 'report', 'Inventory Reports', 'reports/run.php', ['report' => 'qoh_by_site'], 1],
         'rpt.inv_valuation_summary'=> ['inv', 'Inventory Valuation Summary', 'report', 'Inventory Reports', 'reports/run.php', ['report' => 'inv_valuation_summary'], 1],
         'rpt.inv_valuation_site'   => ['inv', 'Inventory Valuation Summary by Site', 'report', 'Inventory Reports', 'reports/run.php', ['report' => 'inv_valuation_site'], 1],
@@ -235,6 +240,8 @@ return [
         'rpt.pos_sales_txn'      => ['pos', 'POS Sales by Transaction No. (detail)', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_txn'], 1],
         // v11: every item sold at the counter, one line per item, with its payment mode, cost and margin
         'rpt.pos_sales_dsp'      => ['pos', 'POS Sales - Detailed DSP Report', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_dsp'], 1],
+        // v12: a DSP / cashier's day on one sheet: sales by customer and unit, credit sales, collections, cash summary
+        'rpt.dsp_sales_collection' => ['pos', 'DSP Sales & Collection Report', 'report', 'Reports', 'pos/dsp_report.php', [], 1],
         'rpt.pos_sales_item'     => ['pos', 'POS Sales by Item', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_item'], 1],
         'rpt.pos_sales_item_group' => ['pos', 'POS Sales by Item Group', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_item_group'], 1],
         'rpt.pos_sales_category' => ['pos', 'POS Sales by Category', 'report', 'Reports', 'reports/run.php', ['report' => 'pos_sales_category'], 1],

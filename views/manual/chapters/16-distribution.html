@@ -7,7 +7,8 @@
 <li><strong>Pick-up complete</strong> receives the goods into the location on an <strong>Item Receipt</strong>. Every crate becomes an open crate with its own number, weight, heads, production date and expiry date.</li>
 <li>The supplier's invoice is entered later with <strong>Enter Bill for Received Items</strong>, as for any item receipt.</li>
 <li>Crates are sold whole, or kilos are taken out of a crate, on <strong>Create Invoices</strong>, <strong>Enter Sales Receipts</strong> and the <strong>POS Register</strong>. They can be moved to another site, and converted to loose kilos.</li>
-<li><strong>Dispatch Inventory</strong> sends stock to the vans and outlets: crates go whole, picked by the figure the scale reads, and loose kilos can be put into new crates on the way out with <strong>Kilos to Crates</strong>.</li>
+<li>The DSPs (the outlet cashiers and the van salesmen) ask for the stock of the day on <strong>Dispatch Requests</strong>, and the dispatcher shares the warehouses' stock among them on <strong>Dispatch Allocation</strong>.</li>
+<li><strong>Dispatch Inventory</strong> sends stock to the vans and outlets, filled in from a DSP's allocation in one click: crates go whole, picked by the figure the scale reads, and loose kilos can be put into new crates on the way out with <strong>Kilos to Crates</strong>.</li>
 <li>The <strong>Crate Center</strong> and the crate reports show every crate on hand, how much is left in it, and what was sold from it.</li>
 </ol>
 <div class="man-callout man-note"><div class="man-callout-t"><i class="bi bi-info-circle"></i>Who does what</div><p>As delivered, the <strong>Allocation Officer</strong> keeps the allocations and supplier items, the <strong>Pick-Up Crew</strong> sees only the pick-ups, the <strong>Inventory Clerk</strong> has the Crate Center, Dispatch Inventory, conversions both ways, moves and crate reports, and the <strong>Sales Representative</strong> sells in crates. Page Access Configuration can change any of this.</p></div>
@@ -163,6 +164,88 @@
 <p>The paper width (58 or 80 mm) and the Bluetooth printer are set in <a href="manual.php?c=administration#pg-admin-settings">Company, Security &amp; Closing Date</a>. The <strong>Bluetooth printer</strong> button is shown only when it is switched on there. A saved <strong>Inventory Transfer Closing</strong> has the same button: it prints the transfer that took the stock back.</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_transfer_view_receipt.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_transfer_view_receipt.jpg" alt="A saved transfer with Print POS Receipt" width="1094" height="520" loading="lazy" decoding="async"></a><figcaption>A saved transfer with Print POS Receipt</figcaption></figure>
 <figure class="man-fig man-fig-narrow"><a class="man-zoom" href="assets/manual/img/dist_transfer_receipt.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_transfer_receipt.jpg" alt="The POS receipt of a transfer: one row per crate, the crate number in bold" width="760" height="1028" loading="lazy" decoding="async"></a><figcaption>The POS receipt of a transfer: one row per crate, the crate number in bold</figcaption></figure>
+<h2 id="pg-inv-dispatch_requests">Dispatch Requests (DSP/Cashier Dispatch Request)<a class="man-hash" href="#pg-inv-dispatch_requests" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
+<p><strong>Where to find it:</strong> Inventory &gt; Dispatch Requests. The list of requests opens; press <strong>New request</strong>.</p>
+<p>Each DSP (an outlet and its cashier, or a van store and its salesman) asks the warehouses for the stock it needs for a date. The form lists every item in <strong>each unit of its U/M set</strong>: kilos and crates for chicken, packs, crates and a <em>box of 20 packs</em> for processed goods, kilos and a <em>sack of 25 kg</em> for blood, pieces, dozens and a <em>bundle of 100</em> for supplies. The DSP types what it wants in whichever units it orders in. One request is kept per site and date; requests are numbered <strong>DRQ-</strong>.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_drq_form.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_drq_form.jpg" alt="A request of the Naga Outlet for tomorrow, in kilos, crates, packs, boxes and a sack, with the totals of each unit" width="1328" height="1314" loading="lazy" decoding="async"></a><figcaption>A request of the Naga Outlet for tomorrow, in kilos, crates, packs, boxes and a sack, with the totals of each unit</figcaption></figure>
+<div class="table-responsive man-table"><table class="table table-sm">
+<thead>
+<tr>
+<th>Column</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Item code</strong>, <strong>Unit</strong></td>
+<td>The item, once for each of its units. Items are grouped by category.</td>
+</tr>
+<tr>
+<td><strong>Warehouse stocks availability</strong></td>
+<td>One column for each warehouse (every active site of type Warehouse, with its marker): what it holds now in that unit. <strong>Crates</strong> counts the open crates; the other units are the loose stock (not in crates) divided by the unit, so a box shows the whole boxes of 20 packs there are. Hold the pointer over a figure to see the exact quantity in the base unit.</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td>The warehouses together.</td>
+</tr>
+<tr>
+<td><strong>Submitted request</strong></td>
+<td>What the other DSPs have asked for on the same date and were not sent yet, out of the same stock (a request for 30 packs counts as 1.5 boxes on the box line). What was already dispatched has left the warehouses and is not counted again. Hold the pointer over it to see who asked for what.</td>
+</tr>
+<tr>
+<td><strong>Available balance</strong></td>
+<td>Total less Submitted request: what is left for this DSP. A minus figure (in red) means the others already asked for more than there is.</td>
+</tr>
+<tr>
+<td><strong>Place request</strong></td>
+<td>What this DSP asks for, in that unit. A line asking for more than the available balance turns amber with a note: it can still be sent, but the dispatcher may not serve all of it. Crates, packs, boxes, dozens and sacks take whole numbers; kilos take decimals.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The <strong>Totals</strong> at the foot add up each unit: Kilos and Crates first, as on the paper form, then the other base units (packs, pieces). A bigger unit (boxes, sacks, dozens) is the same stock as its base unit counted again, so its line shows only what was requested in it. The line beside the button sums the request up, for example <em>4 items: 8 kg, 3 crates, 6 pack, 2 box, 1 sack</em>.</p>
+<h3 id="s-drq-new">Placing a request<a class="man-hash" href="#s-drq-new" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
+<ol><li>Check the <strong>Date requested</strong> and choose the site in <strong>Request for (DSP site)</strong>. The DSP or cashier of the site shows beside it (set on the Inventory Site List). A cashier or salesman linked to a site gets their own site first.</li><li>Type <strong>Find an item by code or name</strong> to go to an item, or tick <strong>Only the items I request</strong> to see just the lines with a quantity.</li><li>Type the quantities in <strong>Place request</strong>. Enter moves to the next box.</li><li>Press <strong>Save &amp; Submit Request</strong>. The request is shown as <strong>Submitted</strong>, and the dispatcher sees it on Dispatch Allocation.</li></ol>
+<p>Changing the date or the site reloads the stock of that date or site and keeps what was typed. A site that already has a request for the date opens that request instead.</p>
+<h3 id="s-drq-edit">Seeing, changing and cancelling a request<a class="man-hash" href="#s-drq-edit" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_drq_view.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_drq_view.jpg" alt="A submitted request: what was asked for, allocated from each warehouse, dispatched and still unserved" width="1328" height="750" loading="lazy" decoding="async"></a><figcaption>A submitted request: what was asked for, allocated from each warehouse, dispatched and still unserved</figcaption></figure>
+<p>Open a request from the list to see, for each line, what was <strong>Requested</strong>, what the dispatcher <strong>Allocated</strong> from each warehouse, what was <strong>Dispatched</strong> (the DSP- documents are listed at the top) and what is <strong>Unserved</strong>. Its status is <strong>Submitted</strong>, <strong>Allocated</strong>, <strong>Partly dispatched</strong>, <strong>Dispatched</strong> or <strong>Cancelled</strong>.</p>
+<ul><li><strong>Edit Submitted Request</strong> opens the form again with the request filled in. A request can be changed until something is dispatched for it; after that, ask the dispatcher.</li><li><strong>Cancel request</strong> (with a reason, kept in the audit trail) takes it off the dispatcher's list. <strong>Request again</strong> places a new one for the same site and date.</li><li><strong>Print</strong> gives the request on paper.</li></ul>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_drq_list.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_drq_list.jpg" alt="The list of requests: date, number, site, DSP, what was asked for and the status" width="1328" height="285" loading="lazy" decoding="async"></a><figcaption>The list of requests: date, number, site, DSP, what was asked for and the status</figcaption></figure>
+<div class="man-callout man-note"><div class="man-callout-t"><i class="bi bi-info-circle"></i>Who may request</div><p>As delivered, the <strong>Cashier</strong>, the <strong>POS Supervisor</strong> and the <strong>Inventory Clerk</strong> place and change requests; the clerk also keys in the requests the van salesmen phone in. A user kept to some sites sees only those sites.</p></div>
+<h2 id="pg-inv-dispatch_alloc">Dispatch Allocation (Dispatch Form)<a class="man-hash" href="#pg-inv-dispatch_alloc" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
+<p><strong>Where to find it:</strong> Inventory &gt; Dispatch Allocation, or <strong>Dispatch Allocation</strong> at the top of Dispatch Requests.</p>
+<p>The dispatcher's sheet for a date: every DSP's request side by side, and how much of each line each warehouse gives, in crates, kilos or the unit the DSP asked in. It is the budget of the stock of the day.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_dispatch_alloc.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_dispatch_alloc.jpg" alt="The dispatch form: the stock left at each warehouse, and for each DSP its request and what each warehouse gives" width="1328" height="1110" loading="lazy" decoding="async"></a><figcaption>The dispatch form: the stock left at each warehouse, and for each DSP its request and what each warehouse gives</figcaption></figure>
+<div class="table-responsive man-table"><table class="table table-sm">
+<thead>
+<tr>
+<th>Part</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Left at the warehouses</strong></td>
+<td>For each item and unit, what each warehouse still has after everything allocated and not yet dispatched (it changes as you type). Green is stock left, red is more allocated than there is.</td>
+</tr>
+<tr>
+<td>DSP heading</td>
+<td>The site, the DSP or cashier, the request number and status, and how much of the request is allocated (<em>3 of 12 kg, 1 of 1 sack ...</em>). <strong>Prepare dispatch</strong> opens Dispatch Inventory filled in from the allocation.</td>
+</tr>
+<tr>
+<td><strong>Request</strong></td>
+<td>What the DSP asked for, in amber with a bar: red when nothing or less is allocated, green when it is all allocated.</td>
+</tr>
+<tr>
+<td>One box per warehouse</td>
+<td>What that warehouse gives the DSP for that line.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="s-dal-fill">Allocating the stock<a class="man-hash" href="#s-dal-fill" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
+<ol><li>Choose the <strong>Date</strong> and press <strong>Show</strong>.</li><li>Press <strong>Fill from requests</strong> to fill every empty box from the warehouses in turn, as far as the stock goes, or type the quantities yourself. Use the DSP tabs (<strong>All DSPs</strong>, or one site) to work on one DSP at a time; on a phone one DSP shows at a time.</li><li>Cut a line where the stock is short, or give it from another warehouse.</li><li>Press <strong>Save allocation</strong>. The requests become <strong>Allocated</strong> and wait on Dispatch Inventory.</li></ol>
+<p>Crates are allocated as whole crates and must be on hand at the warehouse; boxes, packs, dozens and sacks are whole units of the loose stock; kilos may have decimals. A request in boxes is served from loose packs (a box is 20 of them), not from packs kept in crates. <strong>Clear</strong> empties the boxes not yet saved. An allocation can be changed until the stock is dispatched; what is already dispatched stays.</p>
+<div class="man-callout man-tip"><div class="man-callout-t"><i class="bi bi-lightbulb"></i>Tip</div><p>Look at <strong>Left at the warehouses</strong> before you save: a red figure means the warehouse would be asked for more than it holds, and the save stops on crates that are not there.</p></div>
 <h2 id="pg-inv-dispatch">Dispatch Inventory<a class="man-hash" href="#pg-inv-dispatch" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
 <p><strong>Where to find it:</strong> Inventory &gt; Dispatch Inventory (opens the list of dispatches; press <strong>New dispatch</strong>). Also the <strong>Dispatch</strong> button of the Inventory Center, <strong>Dispatch inventory</strong> on the Inventory Site List, and <strong>Dispatch Inventory</strong> at the top of Transfer Inventory.</p>
 <p>Dispatch Inventory sends stock from the cold storage or warehouse to a van store or outlet, as Transfer Inventory does, with what the dispatch counter needs: crates on hand are picked by the figure the scale shows, and loose kilos can be put into new crates as they go out, without converting them first. A dispatch is numbered <strong>DSP-</strong>, moves the stock from the <strong>From site</strong> to the <strong>To site</strong> at average cost, and posts nothing to the general ledger. One dispatch can gather stock from <strong>several sites</strong> into one van or outlet (<a href="#s-dispatch-sites">From many sites to one</a>).</p>
@@ -170,6 +253,12 @@
 <ol><li>Check the <strong>Date</strong>, tick the <strong>From sites</strong> (one, for example Naga Cold Storage, or several) and choose the <strong>To site</strong> (the van or outlet).</li><li>On each line choose the <strong>Item</strong>, or press <strong>Add</strong> beside it in <a href="#s-dispatch-stock">Stock at the sites</a>; with two or more From sites, choose under the item the site it comes from. <strong>On hand at source</strong> shows the quantity at that site with its unit; hold the pointer over it to see how much is in crates and how much is loose.</li><li>Choose the <strong>Conversion</strong> of the line: <strong>As kept</strong> sends the stock as it is (the crates on hand, or a quantity of an item not kept in crates); <strong>Kilos to Crates</strong> (<strong>Packs to Crates</strong>) puts loose stock into new crates on the way out.</li><li>For crates on hand, press <strong>Crates</strong> and pick them (<a href="#s-dispatch-find">Find figure</a>). For Kilos to Crates, the window opens by itself (<a href="#s-dispatch-pack">Kilos to Crates</a>). For an item not kept in crates, type the <strong>Qty to dispatch</strong>.</li><li>Check <strong>Total to dispatch</strong> under the lines and press <strong>Record dispatch</strong> (or <strong>Record dispatch &amp; New</strong>).</li></ol>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_dispatch_onhand.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_dispatch_onhand.jpg" alt="On hand at source: 197.26 kg, of which 168.53 kg is in 12 crates and 28.73 kg is loose" width="1094" height="560" loading="lazy" decoding="async"></a><figcaption>On hand at source: 197.26 kg, of which 168.53 kg is in 12 crates and 28.73 kg is loose</figcaption></figure>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_dispatch_form.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_dispatch_form.jpg" alt="A dispatch: three crates filled from loose kilos, and two crates on hand sent whole" width="1094" height="637" loading="lazy" decoding="async"></a><figcaption>A dispatch: three crates filled from loose kilos, and two crates on hand sent whole</figcaption></figure>
+<h3 id="s-dispatch-request">Dispatching an allocated request<a class="man-hash" href="#s-dispatch-request" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
+<p>The list of dispatches shows, at the top, the <strong>Allocated requests to dispatch</strong> of the last days: one card per DSP with what is still to go. Press <strong>Prepare dispatch</strong> on a card (or on the DSP's heading of Dispatch Allocation).</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_dispatch_waiting.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_dispatch_waiting.jpg" alt="Allocated requests waiting on the list of dispatches" width="1280" height="208" loading="lazy" decoding="async"></a><figcaption>Allocated requests waiting on the list of dispatches</figcaption></figure>
+<p>The new dispatch opens filled in: the <strong>From sites</strong> are the warehouses of the allocation, the <strong>To site</strong> is the DSP's site, the memo names the request, and there is a line for each item and warehouse with the quantity (boxes and sacks in their base unit, 1 box = 20 packs). For crates, the oldest open crates of the warehouse are already picked: check them in the <strong>Crates</strong> window or pick others. When production and expiry dates are kept, the oldest good dates are taken first. A note at the top lists anything the warehouse no longer has.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_dispatch_from_request.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_dispatch_from_request.jpg" alt="A dispatch prepared from the request of Van Store 1: two warehouses, crates picked, kilos and packs filled in" width="1328" height="1551" loading="lazy" decoding="async"></a><figcaption>A dispatch prepared from the request of Van Store 1: two warehouses, crates picked, kilos and packs filled in</figcaption></figure>
+<p>Check the lines and press <strong>Record dispatch</strong>. The dispatch is linked to the request (its view shows <strong>Dispatch request</strong>), and the request becomes <strong>Partly dispatched</strong> or <strong>Dispatched</strong>. Only part of it can be sent now: what is left stays on the card for a later dispatch. A dispatch recorded without a request is linked to the To site's request of its date, if there is one. Voiding a dispatch puts its quantities back as not sent.</p>
 <h3 id="s-dispatch-sites">From many sites to one<a class="man-hash" href="#s-dispatch-sites" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
 <p>Stock for one van or outlet often sits in more than one place: whole chicken at the cold storage, nuggets at the depot. <strong>From sites</strong> takes them all on one dispatch, and everything arrives at the one <strong>To site</strong>.</p><ol><li>Press <strong>From sites</strong> and tick each site the stock comes from. Each has its own <strong>marker</strong>, a small coloured square, that follows it on every line, list and slip. <strong>All sites</strong> ticks every site, <strong>Only the first</strong> keeps the first. The To site cannot be ticked: it reads <em>the To site</em>.</li><li>Each line then shows, under its item, the site it comes from with its marker. <strong>On hand at source</strong>, the <a href="#s-dispatch-dates">production and expiry groups</a> and the crates the line can send are those of that site.</li><li>To send the same item from two sites, put it on two lines, one for each site.</li><li>Under the lines, <strong>Total to dispatch</strong> gives the total, and above it what each site gives (<em>From Legazpi Depot 24.53 kg (2 crates)</em>).</li></ol>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_dispatch_from_sites.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_dispatch_from_sites.jpg" alt="From sites: Naga Cold Storage and Legazpi Depot ticked, each with its marker" width="1094" height="560" loading="lazy" decoding="async"></a><figcaption>From sites: Naga Cold Storage and Legazpi Depot ticked, each with its marker</figcaption></figure>
@@ -304,6 +393,42 @@
 </tbody>
 </table></div>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_rpt_transfer_site.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_rpt_transfer_site.jpg" alt="Transfers by Site: the dispatch from two sites under each of them" width="1094" height="900" loading="lazy" decoding="async"></a><figcaption>Transfers by Site: the dispatch from two sites under each of them</figcaption></figure>
+<h3 id="pg-rpt-dispatch_unserved">Unserved Dispatch Requests<a class="man-hash" href="#pg-rpt-dispatch_unserved" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
+<p><strong>Where to find it:</strong> Inventory &gt; Reports &gt; Transfer Reports &gt; Unserved Dispatch Requests, or <strong>Unserved requests</strong> at the top of Dispatch Requests.</p>
+<p>What the DSPs asked for and were not sent: each line of a request with what was requested, allocated and dispatched, and <strong>Unserved = Requested less Dispatched</strong>. It documents the sales lost when the stock was not there or not sent.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/dist_rpt_dispatch_unserved.jpg" title="Click to enlarge"><img src="assets/manual/img/dist_rpt_dispatch_unserved.jpg" alt="Unserved Dispatch Requests for today" width="1280" height="666" loading="lazy" decoding="async"></a><figcaption>Unserved Dispatch Requests for today</figcaption></figure>
+<div class="table-responsive man-table"><table class="table table-sm">
+<thead>
+<tr>
+<th>Column</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Date</strong>, <strong>Request No.</strong>, <strong>DSP / Cashier</strong></td>
+<td>The request (click the number to open it).</td>
+</tr>
+<tr>
+<td><strong>Item Code</strong>, <strong>Item Description</strong>, <strong>Unit</strong></td>
+<td>The line, in the unit it was asked in (Crates, Kilogram, Box of 20 packs ...).</td>
+</tr>
+<tr>
+<td><strong>Requested</strong>, <strong>Allocated</strong>, <strong>Dispatched</strong></td>
+<td>What was asked for, given by the dispatcher, and sent on the dispatches of the request (not voided). Crates count as crates; loose stock goes to the bigger units first, then the base unit.</td>
+</tr>
+<tr>
+<td><strong>Unserved</strong></td>
+<td>Requested less Dispatched.</td>
+</tr>
+<tr>
+<td><strong>Est. Sales Lost</strong></td>
+<td>The unserved quantity at the item's selling price (a crate at the average weight of the item's crates): an estimate of the sale the stock could have made. The <strong>TOTAL</strong> adds it up.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Filters: <strong>Dates</strong> (default this month), <strong>Request for</strong> (the site), <strong>DSP / cashier</strong>, <strong>Item</strong>, and <strong>Show</strong>: <em>Unserved lines</em> or <em>Every line</em> (served lines too). Cancelled requests are left out. <strong>Modify Report</strong> (or Columns) adds <strong>Request for</strong>, <strong>Unserved %</strong>, <strong>Status</strong>, <strong>Placed by</strong> and <strong>Dispatches</strong>.</p>
+<p><strong>Export to spreadsheet</strong> gives an Excel file; <strong>Export to CSV</strong> gives a plain CSV file with the same columns and rows. As delivered, the Inventory Clerk, the POS Supervisor, the Accountant and the Auditor may run it.</p>
 <p>As delivered, the roles that transfer or dispatch inventory, and those that read the inventory movement reports, may run them; <strong>Value at cost</strong> shows only to those allowed to see costs.</p>
 <h2 id="s-variance-reports">Shortage and shrinkage reports<a class="man-hash" href="#s-variance-reports" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h2>
 <p>Under <strong>Inventory &gt; Reports &gt; Shortage and Shrinkage Reports</strong> and in the Report Center. Shortages count every Shortage Charge that is not voided, from a closing or an adjustment; shrinkage counts the adjustments with the reason Shrinkage and those made by a closing.</p>

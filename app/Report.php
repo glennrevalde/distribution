@@ -514,7 +514,7 @@ final class Report
             $basis .= ($basis !== '' ? ', ' : '') . $scale;
         }
 
-        if (g('export') === 'csv') {
+        if (g('export') === 'csv' || (g('export') === 'csvfile' && !empty($def['export_csv']))) {
             Access::require($pageKey, 'print');
             Audit::log('export', $pageDef['module'], 'report', null, $title, ['page_key' => $pageKey, 'reason' => self::basis($def, $f)]);
             $out = [];
@@ -538,7 +538,12 @@ final class Report
                 }
                 $top[] = ['', 'center'];
             }
-            csv_download(preg_replace('/\W+/', '_', strtolower($title)) . '.xlsx', array_map(fn($c) => (!empty($c['band']) ? $c['band'] . ' - ' : '') . $c['label'], $visible), $out, $title, $top);
+            $head = array_map(fn($c) => (!empty($c['band']) ? $c['band'] . ' - ' : '') . $c['label'], $visible);
+            // v12: a report can also go out as a plain CSV file ('export_csv' => true): the columns and the rows
+            if (g('export') === 'csvfile') {
+                csv_file_download(preg_replace('/\W+/', '_', strtolower($title)) . '.csv', $head, $out);
+            }
+            csv_download(preg_replace('/\W+/', '_', strtolower($title)) . '.xlsx', $head, $out, $title, $top);
         }
         if ($print) {
             Access::require($pageKey, 'print');
@@ -589,6 +594,7 @@ final class Report
             $actions .= btn_link(current_url(['print' => '1']), 'Print', 'btn-outline-secondary', 'printer') . ' '
                 . btn_link(current_url(['pdf' => '1', 'print' => null]), 'Save as PDF', 'btn-outline-secondary', 'file-earmark-pdf') . ' '
                 . btn_link(current_url(['export' => 'csv']), 'Export to spreadsheet', 'btn-outline-secondary', 'file-earmark-spreadsheet') . ' '
+                . (!empty($def['export_csv']) ? btn_link(current_url(['export' => 'csvfile']), 'Export to CSV', 'btn-outline-secondary', 'filetype-csv') . ' ' : '')
                 . '<a class="btn btn-sm btn-outline-secondary" href="mailto:?subject=' . rawurlencode($title) . '&body=' . rawurlencode(($_SERVER['HTTP_HOST'] ?? '') ? 'http://' . $_SERVER['HTTP_HOST'] . current_url() : current_url()) . '"><i class="bi bi-envelope"></i> Email link</a> ';
         }
         if (!$print && $canDesign) {

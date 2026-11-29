@@ -1055,6 +1055,46 @@
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; POS Sales by Transaction No. (detail).</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/rpt_pos_sales_txn__report.jpg" title="Click to enlarge"><img src="assets/manual/img/rpt_pos_sales_txn__report.jpg" alt="POS Sales by Transaction No. (detail) for today, with the receipts MK1-00000007 and MK1-00000008" width="1094" height="879" loading="lazy" decoding="async"></a><figcaption>POS Sales by Transaction No. (detail) for today, with the receipts MK1-00000007 and MK1-00000008</figcaption></figure>
 <p>Filters: <strong>Dates</strong> (default <strong>Today</strong>), <strong>Site</strong>, <strong>Terminal</strong> and <strong>Cashier</strong>. The receipt line shows the <strong>Transaction no. / item</strong> (the receipt number; click it to open the sale), <strong>Time</strong>, <strong>Cashier</strong>, <strong>Terminal</strong>, <strong>Customer</strong> (<strong>Walk-in</strong> when none), <strong>Payment</strong> (the payment methods used), <strong>Discount</strong>, <strong>Net sales</strong>, <strong>VAT</strong>, <strong>Receipt total</strong>, <strong>Cost</strong> and <strong>Margin</strong>. Each item line shows its <strong>Qty</strong>, <strong>U/M</strong>, <strong>Price</strong>, <strong>Discount</strong>, <strong>Net sales</strong>, <strong>Cost</strong> and <strong>Margin</strong>. Returns are marked "(return)" and shown as negatives.</p>
+<h3 id="pg-rpt-dsp_sales_collection">DSP Sales &amp; Collection Report<a class="man-hash" href="#pg-rpt-dsp_sales_collection" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
+<p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; DSP Sales &amp; Collection Report.</p>
+<p>A DSP's (an outlet cashier's or a van salesman's) day on one page, set out like the company's paper form: what was sold for cash and on credit, what was collected, how the money came in, and the two signatures. The DSP prints it and hands it in with the cash.</p>
+<figure class="man-fig"><a class="man-zoom" href="assets/manual/img/pos_dsp_sales_collection.jpg" title="Click to enlarge"><img src="assets/manual/img/pos_dsp_sales_collection.jpg" alt="The DSP Sales &amp; Collection Report of the Naga Outlet cashier" width="1080" height="1029" loading="lazy" decoding="async"></a><figcaption>The DSP Sales &amp; Collection Report of the Naga Outlet cashier</figcaption></figure>
+<div class="table-responsive man-table"><table class="table table-sm">
+<thead>
+<tr>
+<th>Part</th>
+<th>What it shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Heading</td>
+<td>The logo (when one is uploaded), the company name, address, telephone and e-mail (System Administration &gt; Company), the title, the <strong>Date</strong> and the DSP / cashier with the site.</td>
+</tr>
+<tr>
+<td><strong>Cash/GCash/Bank Sales</strong></td>
+<td>Each customer who paid at once (POS sales and van sales receipts; walk-in sales together as <strong>Walk-in customers</strong>), with the quantity sold in each unit of measure (<em>12.5 kg</em>, <em>6 pack</em>, <em>2 crates</em>) and its amount. Returns at the counter are taken off. A bundle counts as one piece.</td>
+</tr>
+<tr>
+<td><strong>Credit Sales</strong></td>
+<td>Each customer charged on account (Charge to account at the counter, or a van invoice), the same way.</td>
+</tr>
+<tr>
+<td><strong>Collection</strong></td>
+<td>Each customer who paid an account, with the <strong>Payment type</strong> (Cash, GCash, Check ...) and the amount.</td>
+</tr>
+<tr>
+<td><strong>Cash Summary</strong></td>
+<td>One line per payment type (Cash, GCash, Maya, each bank, Check ...): the <strong>Sales</strong> paid that way, the <strong>Collection</strong>, and the <strong>Total</strong> to remit; then the <strong>TOTAL</strong>. Credit sales are not in it.</td>
+</tr>
+<tr>
+<td>Signatures</td>
+<td><strong>Prepared by</strong>: the DSP's name printed over the line, <em>DSP signature over printed name</em>. <strong>Cash received by</strong>: <em>Accounting/Finance</em>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Amounts include VAT, as the customers paid them. A cashier's report has the sales and payments they keyed at a POS counter; a van salesman's has the sales receipts and invoices with them as the <strong>Sales rep</strong>. Voided, pending and suspended transactions are left out.</p>
+<ul><li>Choose the <strong>Date</strong> and the <strong>DSP / cashier</strong>; the report shows at once.</li><li><strong>Print</strong> opens the form on one A4 page, with blank lines in each table to write in, and the print window.</li><li>A cashier who may not open <strong>POS Sales by Cashier &amp; Payment Method</strong> sees only their own report (their user is linked to their name on the Sales Rep List).</li></ul>
 <h3 id="pg-rpt-pos_sales_dsp">POS Sales - Detailed DSP Report<a class="man-hash" href="#pg-rpt-pos_sales_dsp" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h3>
 <p>Every item sold at the counter, one line per item, in the order of the sales: what was sold, how it was paid, to whom, at what price and cost, and by which cashier. It follows the company's DSP sheet, column for column, and ends with the <strong>TOTAL</strong> of the price, cost and margin.</p>
 <p><strong>Where to find it:</strong> Point of Sale &gt; Reports &gt; POS Sales - Detailed DSP Report.</p>

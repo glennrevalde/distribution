@@ -881,6 +881,11 @@ function render_txn_view(array $t, string $pageKey): void
             ? '<span class="site-list">' . implode('', array_map(fn($x) => SiteMark::html($x, (string)DB::value('SELECT name FROM sites WHERE id = :id', ['id' => $x])), $fromIds)) . '</span>'
             : h($site);
         $info['To site'] = h($t['site2_id'] ? (string)DB::value('SELECT name FROM sites WHERE id = :id', ['id' => $t['site2_id']]) : '');
+        // v12: the DSP's request a dispatch was made for
+        if ($type === 'inventory_dispatch' && ($dreq = DispatchRequests::forDispatch((int)$t['id']))) {
+            $info['Dispatch request'] = safe_link('inv.dispatch_requests', ['a' => 'view', 'id' => $dreq['id']], $dreq['request_no']) . ', ' . h($dreq['label'])
+                . ', ' . h(DispatchRequests::statusText(DispatchRequests::status($dreq)));
+        }
     } elseif ($site) {
         $info['Site'] = h($site);
     }

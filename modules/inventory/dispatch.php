@@ -32,8 +32,36 @@ if (txn_common_actions($pageKey, [$type])) {
     return;
 }
 $a = g('a', 'list');
+
+/**
+ * v12: the requests of the DSPs that Dispatch Allocation allocated and that still have something to send (the date and
+ * the week before): one card each; a click opens a new dispatch filled from it.
+ */
+$waitingPanel = function (?int $current = null) use ($pageKey): string {
+    if (!DispatchRequests::ready() || !Access::can($pageKey, 'create')) {
+        return '';
+    }
+    $list = DispatchRequests::toDispatch(today());
+    if (!$list) {
+        return '';
+    }
+    $html = '<section class="card ds-waiting no-print" aria-labelledby="dsWaitTitle"><div class="ds-waiting-head"><h2 id="dsWaitTitle">Allocated requests to dispatch</h2>'
+        . '<span>From Dispatch Allocation. Choose a DSP to fill the dispatch with its items, warehouses, crates and quantities.</span></div><div class="ds-waiting-list">';
+    foreach ($list as $r) {
+        $on = $current === $r['id'];
+        $html .= '<a class="ds-wait' . ($on ? ' is-on' : '') . '" href="' . h(url($pageKey, ['a' => 'new', 'request' => $r['id']])) . '"' . ($on ? ' aria-current="true"' : '') . '>'
+            . '<span class="ds-wait-site">' . SiteMark::html($r['site_id'], $r['site_name']) . '</span>'
+            . '<span class="ds-wait-dsp">' . h($r['dsp_name'] ?: 'No DSP set') . '</span>'
+            . '<span class="ds-wait-meta">' . h($r['request_no']) . ($r['request_date'] !== today() ? ', ' . h(fdate($r['request_date'])) : '') . ($r['dispatched'] ? ', partly dispatched' : '') . '</span>'
+            . '<span class="ds-wait-left">' . $r['items'] . ' item' . ($r['items'] === 1 ? '' : 's') . ': ' . h(DispatchRequests::leftText($r)) . '</span>'
+            . '<span class="ds-wait-go"><i class="bi bi-truck"></i> ' . ($on ? 'On the form below' : 'Prepare dispatch') . '</span></a>';
+    }
+    return $html . '</div></section>';
+};
+
 if ($a === 'list') {
-    render_txn_list($pageKey, [$type], 'Inventory Dispatches', ['statuses' => ['open' => 'Posted', 'void' => 'Void'], 'new_label' => 'New dispatch', 'site_cols' => true]);
+    render_txn_list($pageKey, [$type], 'Inventory Dispatches', ['statuses' => ['open' => 'Posted', 'void' => 'Void'], 'new_label' => 'New dispatch', 'site_cols' => true,
+        'before_table' => $waitingPanel()]);
     return;
 }
 $edit = null;
@@ -242,17 +270,39 @@ handle_post(function () use ($pageKey, $type, $edit, $ownOut, $postedFrom, $site
     $h = ['txn_date' => $date, 'site_id' => (int)$lines[0]['site_id'], 'site2_id' => $to, 'memo' => p('memo') ?: null, 'status' => 'open'];
     if ($edit) {
         $id = Txn::save($type, $h, $lines, (int)$edit['id'], ['reason' => trim((string)p('reason')) ?: null]);
+        DispatchRequests::linkDispatch($id, null, $to, $date);
         flash('success', Txn::ref(Txn::load($id)) . ' updated. Stock at both sites follows the new quantities.');
         redirect(url($pageKey, ['a' => 'view', 'id' => $id]));
     }
     $id = Txn::save($type, $h, $lines);
+    // v12: the request it serves: the one it was prepared from, else the request of the To site for the date
+    $reqId = DispatchRequests::linkDispatch($id, pint('request_id'), $to, $date);
     $packed = (int)DB::value("SELECT COUNT(*) FROM crate_movements WHERE txn_id = :t AND kind = 'pack'", ['t' => $id]);
     $n = count(array_unique(array_column($lines, 'site_id')));
     flash('success', 'Dispatch ' . Txn::load($id)['txn_no'] . ' recorded' . ($n > 1 ? ', from ' . $n . ' sites to ' . ($siteNames[$to] ?? 'one site') : '') . '.'
         . ($packed ? ' ' . $packed . ' crate' . ($packed === 1 ? ' was' : 's were') . ' packed from loose stock and sent with it.' : '')
-        . ' Print it on the POS printer from the dispatch.');
+        . ' Print it on the POS printer from the dispatch.'
+        . ($reqId ? ' It is recorded against request ' . (string)DB::value('SELECT request_no FROM dispatch_requests WHERE id = :r', ['r' => $reqId]) . '.' : ''));
     redirect_after_save(url($pageKey, ['a' => 'new']), url($pageKey, ['a' => 'view', 'id' => $id]));
 });
+
+// v12: a dispatch prepared from a DSP's allocated request (Prepare dispatch): its lines, warehouses and To site
+$fromReq = null;
+if (!$edit && DispatchRequests::ready()) {
+    $rid = is_post() ? (pint('request_id') ?? 0) : (gint('request') ?? 0);
+    $fromReq = $rid ? DispatchRequests::load($rid) : null;
+    if ($fromReq && ($fromReq['status'] === 'cancelled' || !Access::siteAllowed($fromReq['site_id']))) {
+        $fromReq = null;
+    }
+}
+$prefill = $fromReq && !is_post() ? DispatchRequests::prefill($fromReq) : null;
+if ($prefill) {
+    foreach ($prefill['rows'] as $pr) {
+        if (!isset($items[(int)$pr['item_id']]) && ($it = item_cache((int)$pr['item_id']))) {
+            $items[(int)$it['id']] = $it['code'] . ' ' . $it['name'];
+        }
+    }
+}
 
 $lotOn = Lots::on();
 $lotTracked = $lotOn ? Lots::trackedIds(array_keys($items)) : [];
@@ -265,6 +315,8 @@ if (is_post()) {
         $fromSites[] = $lineSite($l, $edit);
     }
     $fromSites = array_values(array_unique(array_merge($fromSites ?: [(int)$edit['site_id']])));
+} elseif ($prefill && $prefill['from']) {
+    $fromSites = array_values(array_filter($prefill['from'], fn($x) => isset($sites[$x])));
 } else {
     $fromSites = gint('site_id') && isset($sites[gint('site_id')]) ? [gint('site_id')] : [];
 }
@@ -301,6 +353,8 @@ if (is_post()) {
             $rows[$k]['lot_ids'][$key] ??= (int)$l['id'];
         }
     }
+} elseif ($prefill) {
+    $rows = array_values(array_filter($prefill['rows'], fn($r) => in_array((int)$r['site_id'], $fromSites, true)));
 } else {
     $rows = gint('item_id') ? [['item_id' => gint('item_id'), 'qty' => '']] : [];
 }
@@ -398,11 +452,29 @@ $fromText = function (array $ids) use ($siteNames): string {
     return count($names) <= 2 ? implode(' and ', $names) : $names[0] . ' and ' . (count($names) - 1) . ' more';
 };
 $toValue = (string)fv('site2_id', $edit);
+$memoValue = fv('memo', $edit);
+if ($fromReq && !is_post()) {
+    $toValue = (string)$fromReq['site_id'];
+    $memoValue = 'Request ' . $fromReq['request_no'] . ', ' . $fromReq['label'];
+}
 ?>
 <?php if ($edit): ?>
 <p class="text-muted small">Saving sends the stock again: the quantities this dispatch moved go back to the sites they left, then the new lines leave their sites and arrive at the destination.</p>
 <?php endif; ?>
-<form method="post" id="dsForm"><?= csrf_field() ?><?= negative_stock_fields() ?>
+<?php if (!$edit && !$fromReq): ?><?= $waitingPanel() ?><?php endif; ?>
+<?php if ($fromReq): $fromDisp = DispatchRequests::hasDispatch($fromReq['id']); ?>
+<section class="card ds-fromreq no-print">
+  <div class="ds-fromreq-main">
+    <i class="bi bi-clipboard-check" aria-hidden="true"></i>
+    <div><strong>Preparing <?= safe_link('inv.dispatch_requests', ['a' => 'view', 'id' => $fromReq['id']], $fromReq['request_no']) ?> for <?= h($fromReq['label']) ?></strong>
+      <span><?= $fromDisp ? 'What its allocation still has to send (part of it is already dispatched).' : 'Its allocation, from Dispatch Allocation' . ($fromReq['allocated_name'] ? ' by ' . h($fromReq['allocated_name']) : '') . '.' ?>
+        The oldest crates of each warehouse are picked: check them and the quantities, then Record dispatch.</span></div>
+  </div>
+  <?php if ($prefill && $prefill['short']): ?><ul class="ds-fromreq-short"><?php foreach ($prefill['short'] as $sh): ?><li><?= h($sh) ?></li><?php endforeach; ?></ul><?php endif; ?>
+  <?php if ($prefill && !$prefill['rows']): ?><p class="ds-fromreq-none">Nothing is left to send on this request: its allocation has been dispatched, or the warehouses no longer have the stock.</p><?php endif; ?>
+</section>
+<?php endif; ?>
+<form method="post" id="dsForm"><?= csrf_field() ?><?= negative_stock_fields() ?><?php if ($fromReq): ?><input type="hidden" name="request_id" value="<?= (int)$fromReq['id'] ?>"><?php endif; ?>
 <div class="card mb-3"><div class="card-body row g-2">
   <?= input_field('txn_date', 'Date', fv('txn_date', $edit, today()), ['type' => 'date', 'class' => 'col-6 col-md-2']) ?>
   <div class="col-6 col-md-3">
@@ -425,7 +497,7 @@ $toValue = (string)fv('site2_id', $edit);
     </div>
   </div>
   <?= select_field('site2_id', 'To site (van or outlet)', Lookup::sites(false), $toValue, ['class' => 'col-md-3', 'blank' => '— choose —', 'extra' => 'id="toSite"']) ?>
-  <?= input_field('memo', 'Memo', fv('memo', $edit), ['class' => Classes::ready() ? 'col-md-2' : 'col-md-4']) ?>
+  <?= input_field('memo', 'Memo', $memoValue, ['class' => Classes::ready() ? 'col-md-2' : 'col-md-4']) ?>
   <?= Classes::field(fv('class_id', $edit), 'col-md-2') ?>
   <?php if ($edit): ?><?= input_field('reason', 'Reason for the change', fv('reason'), ['class' => 'col-12', 'extra' => 'maxlength="255" placeholder="Recorded in the audit trail"']) ?><?php endif; ?>
 </div></div>

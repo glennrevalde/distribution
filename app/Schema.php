@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 final class Schema
 {
-    private const FLAG = 'schema_ok_2027_05_31';
+    private const FLAG = 'schema_ok_2027_06_14';
 
     /**
      * file => one cheap probe.
@@ -162,6 +162,11 @@ final class Schema
         // distribution v11: the POS Sales - Detailed DSP Report (data only: its page)
         'database/migrations/2027_05_31_pos_dsp_report.sql' =>
             ['SELECT COUNT(*) FROM pages WHERE page_key = \'rpt.pos_sales_dsp\'', 1],
+        // distribution v12: DSP / cashier dispatch requests and their allocation (the tables, the numbers and the pages)
+        'database/migrations/2027_06_14_dispatch_requests.sql' =>
+            ['SELECT (SELECT COUNT(*) FROM dispatch_request_txns WHERE 1 = 0) + (SELECT COUNT(*) FROM dispatch_allocations WHERE 1 = 0)
+                   + (SELECT COUNT(*) FROM sequences WHERE seq_key = \'dispatch_request\')
+                   + (SELECT COUNT(*) FROM pages WHERE page_key IN (\'inv.dispatch_requests\', \'inv.dispatch_alloc\', \'rpt.dispatch_unserved\', \'rpt.dsp_sales_collection\'))', 5],
     ];
 
     private static ?array $pending = null;

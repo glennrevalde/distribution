@@ -301,7 +301,7 @@ function seed_master_data(): void
                 'inv.process' => 'CEP', 'inv.formulas' => 'CEP', 'inv.uom' => 'CEP', 'rpt.processing_register' => 'P', 'rpt.process_yield' => 'P',
                 'vend.receive_items' => 'CEP', 'vend.purchase_orders' => 'P', 'vend.pickup' => 'CEP', 'vend.allocations' => 'P', 'vend.supplier_items' => 'P',
                 'inv.crates' => 'P', 'inv.crate_convert' => 'CP', 'inv.crate_pack' => 'CP', 'inv.crate_move' => 'CP', 'group:Crate Reports' => 'P', 'rpt.alloc_pickup' => 'P',
-                'inv.dispatch' => 'CEP',
+                'inv.dispatch' => 'CEP', 'inv.dispatch_requests' => 'CEP', 'inv.dispatch_alloc' => 'CEP',
                 'inv.transfer_closing' => 'CP', 'inv.shortages' => 'P', 'group:Shortage and Shrinkage Reports' => 'P', 'group:Transfer Reports' => 'P',
                 'rpt.qoh_by_site' => 'P', 'rpt.stock_status_item' => 'P', 'rpt.stock_status_vendor' => 'P', 'rpt.stock_status_site' => 'P',
                 'rpt.physical_worksheet' => 'P', 'rpt.pending_builds' => 'P', 'rpt.pending_builds_site' => 'P', 'rpt.negative_inventory' => 'P', 'rpt.inv_no_movement' => 'P',
@@ -319,14 +319,15 @@ function seed_master_data(): void
         ],
         'Cashier' => [
             'desc' => 'POS sales, returns, and cash drops at the assigned terminal only.',
-            'pages' => ['home.dashboard' => '', 'pos.register' => 'CP', 'pos.shifts' => 'CP', 'pos.receipts' => 'CDP', 'rpt.pos_ending_inventory' => 'P'],
+            'pages' => ['home.dashboard' => '', 'pos.register' => 'CP', 'pos.shifts' => 'CP', 'pos.receipts' => 'CDP', 'rpt.pos_ending_inventory' => 'P',
+                'inv.dispatch_requests' => 'CEP', 'rpt.dsp_sales_collection' => 'P'],
             'special' => ['view_costs' => '0', 'max_discount_pct' => '5', 'max_price_override_pct' => '0', 'max_amount' => '0'],
             'sites' => ['NOT', 'LGZ'],
         ],
         'POS Supervisor' => [
             'desc' => 'Everything a cashier can do, plus approving voids, refunds, price overrides, and large discounts, and running X- and Z-readings.',
             'pages' => ['home.dashboard' => '', 'home.reports' => '', 'pos.register' => 'CEDPA', 'pos.shifts' => 'CEDPA', 'pos.receipts' => 'CEDPA', 'pos.approval_codes' => 'CEDPA', 'pos.terminals' => 'P', 'pos:report' => 'P',
-                'pos.payment_types' => 'P', 'rpt.check_registry' => 'P', 'rpt.cashier_collections' => 'P'],
+                'pos.payment_types' => 'P', 'rpt.check_registry' => 'P', 'rpt.cashier_collections' => 'P', 'inv.dispatch_requests' => 'CEP', 'rpt.dispatch_unserved' => 'P'],
             'special' => ['view_costs' => '0', 'max_discount_pct' => '30', 'max_price_override_pct' => '20', 'max_amount' => '20000'],
         ],
         'Allocation Officer' => [
@@ -639,7 +640,7 @@ function seed_master_data(): void
         ['processing', 'PRC-', 1, 5], ['cash_voucher', 'CAV-', 1, 5],
         ['maintenance', 'MNT-', 1, 5], ['debit_memo', 'DM-', 1, 5], ['vendor_advance', 'ADV-', 1, 5], ['advance_apply', 'AAP-', 1, 5],
         ['allocation', 'AL-', 1, 5], ['crate', '', 1, 1], ['transfer_closing', 'TC-', 1, 5], ['shortage', 'SHC-', 1, 5],
-        ['inv_dispatch', 'DSP-', 1, 5],
+        ['inv_dispatch', 'DSP-', 1, 5], ['dispatch_request', 'DRQ-', 1, 5],
     ] as [$k, $pfx, $next, $pad]) {
         DB::insert('sequences', ['seq_key' => $k, 'prefix' => $pfx, 'next_no' => $next, 'pad' => $pad]);
     }

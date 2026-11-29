@@ -876,6 +876,120 @@ function load_demo_data(): void
         Auth::actAs($admin);
     }
 
+    // ---------------------------------------------------------------- v12: the DSPs' dispatch requests for today, allocated and partly sent
+    // A second cold storage (Naga Cold Storage 2) receives a delivery in the morning; the Naga Outlet (cashier Ella
+    // Ramos) and the two van stores ask for stock in their own units (crates, kilos, packs, a box of 20 packs, a sack
+    // of 25 kg); the dispatcher allocates the stock of the two warehouses to them, and the outlet's stock from the
+    // second cold storage is dispatched. What was not sent shows on Unserved Dispatch Requests.
+    if (DispatchRequests::ready()) {
+        $nga2 = DB::insert('sites', ['code' => 'NGA2', 'name' => 'Naga Cold Storage 2', 'site_type' => 'warehouse']);
+        Audit::log('create', 'inv', 'site', $nga2, 'Naga Cold Storage 2', ['page_key' => 'inv.sites']);
+        $allocate('Northfield Poultry Corp.', $d(0), $nga2, 'glenn', [['WCK-FC', 6, 12.3, 11, 12], ['ACU-FZ', 3, 14.6, 0, 180], ['BLD', 30, null, 0, 0]], 'received');
+        $allocate('Golden Plume Farms Inc.', $d(0), $nga2, 'glenn', [['DRM-FZ', 4, 15.0, 0, 180], ['BLB-250', 3, 40, 0, 270], ['NGT-500', 2, 24, 0, 270]], 'received');
+        // loose packs on the shelves of the second cold storage (the requests in packs and boxes are served from them)
+        Txn::save('item_receipt', ['txn_date' => $d(0), 'vendor_id' => $gpf, 'site_id' => $nga2, 'ref_no' => 'DR-8120', 'account_id' => Accts::get('ap'), 'received_via' => 'receipt'],
+            $buy([$pline('BLB-250', 80, null, $nga2), $pline('NGT-500', 40, null, $nga2)], $nga2));
+        DispatchRequests::flush();
+        $unit = fn(string $code, string $u) => (int)DB::value('SELECT u.id FROM uom_units u JOIN items i ON i.uom_set_id = u.set_id WHERE i.code = :c AND u.code = :u ORDER BY u.is_variable DESC LIMIT 1',
+            ['c' => $code, 'u' => $u]);
+        $ask = function (string $who, int $siteId, array $lines, ?string $memo) use ($user, $admin, $item, $unit, $d) {
+            Auth::actAs($user($who) ?: $admin);
+            $by = [];
+            foreach ($lines as [$code, $u, $q]) {
+                $by[$item($code)][$unit($code, $u)] = $q;
+            }
+            $id = DispatchRequests::save(null, $siteId, $d(0), $by, $memo);
+            Auth::actAs($admin);
+            return $id;
+        };
+        $van1 = $site('VAN1');
+        $van2 = $site('VAN2');
+        $ask('cashier1', $not, [['WCK-FC', 'CRT', 3], ['DRM-FZ', 'kg', 12], ['BLB-250', 'box', 1], ['BLB-250', 'pack', 10], ['BLD', 'sack', 1]], 'For the counter');
+        $ask('invclerk', $van1, [['WCK-FC', 'CRT', 4], ['ACU-FZ', 'kg', 10], ['NGT-500', 'box', 1], ['BLD', 'kg', 8]], 'Rico Mendoza, Pili and Bula route');
+        $ask('invclerk', $van2, [['WCK-FC', 'CRT', 2], ['DRM-FZ', 'CRT', 2], ['BLB-250', 'pack', 30], ['PKG-BAG', 'dz', 2]], 'Arnel Cruz, Iriga route');
+
+        // the dispatcher's allocation: each request from the second cold storage first, then the first one, as far as
+        // the stock goes; the van 2 packs are cut to 10 (short)
+        Auth::actAs($user('invclerk') ?: $admin);
+        $wh = array_keys(DispatchRequests::warehouses());
+        usort($wh, fn($a, $b) => ($b === $nga2) <=> ($a === $nga2));
+        $reqs = DispatchRequests::forDate($d(0));
+        $ids = [];
+        foreach ($reqs as $r) {
+            $ids = array_merge($ids, array_keys($r['lines']));
+        }
+        $ids = array_values(array_unique($ids));
+        $stock = DispatchRequests::stock($ids, $wh);
+        $units = DispatchRequests::units($ids);
+        $pool = [];
+        foreach ($stock as $iid => $bySite) {
+            foreach ($bySite as $sid => $c) {
+                $pool[$iid][$sid] = ['crates' => (int)$c['crates'], 'loose' => (float)$c['loose']];
+            }
+        }
+        $alloc = [];
+        foreach ($reqs as $r) {
+            foreach ($r['lines'] as $iid => $byUnit) {
+                foreach ($byUnit as $uid => $l) {
+                    $need = (float)$l['qty'];
+                    if ($r['site_id'] === $van2 && $iid === $item('BLB-250')) {
+                        $need = min($need, 10);
+                    }
+                    $u = $units[$iid][$uid] ?? ['whole' => true, 'factor' => 1];
+                    foreach ($wh as $sid) {
+                        if ($need <= 0.00005) {
+                            break;
+                        }
+                        if ($l['crate']) {
+                            $take = min($need, $pool[$iid][$sid]['crates'] ?? 0);
+                            $pool[$iid][$sid]['crates'] = ($pool[$iid][$sid]['crates'] ?? 0) - $take;
+                        } else {
+                            $can = ($pool[$iid][$sid]['loose'] ?? 0) / max(0.000001, $l['factor']);
+                            $take = min($need, !empty($u['whole']) ? floor($can + 0.00001) : round($can, 4));
+                            $pool[$iid][$sid]['loose'] = ($pool[$iid][$sid]['loose'] ?? 0) - $take * $l['factor'];
+                        }
+                        if ($take > 0) {
+                            $alloc[$r['id']][$iid][$uid][$sid] = $take;
+                            $need -= $take;
+                        }
+                    }
+                }
+            }
+        }
+        DispatchRequests::saveAllocation($d(0), $alloc);
+
+        // the outlet's stock from the second cold storage goes out now; the rest is still to be sent
+        $outlet = DispatchRequests::find($not, $d(0));
+        if ($outlet) {
+            $pre = DispatchRequests::prefill($outlet);
+            $dlines = [];
+            foreach ($pre['rows'] as $row) {
+                if ((int)$row['site_id'] !== $nga2) {
+                    continue;
+                }
+                $iid = (int)$row['item_id'];
+                $name = (string)DB::value('SELECT name FROM items WHERE id = :i', ['i' => $iid]);
+                if (!empty($row['crates'])) {
+                    $cu = Crates::crateUnit($iid);
+                    foreach (json_decode($row['crates'], true) as $c) {
+                        $cr = DB::row('SELECT production_date, expiry_date FROM crates WHERE id = :c', ['c' => $c['id']]);
+                        $dlines[] = ['line_kind' => 'item', 'item_id' => $iid, 'qty' => $c['qty'], 'description' => $name, 'site_id' => $nga2, 'uom_id' => $cu['id'], 'unit' => $cu['code'],
+                            'uom_qty' => 1, 'uom_factor' => round((float)$c['qty'], 6), 'production_date' => $cr['production_date'], 'expiry_date' => $cr['expiry_date'],
+                            '_crates' => ['dir' => 'move', 'rows' => [['id' => $c['id']]]]];
+                    }
+                } elseif ((float)$row['qty'] > 0) {
+                    $dlines[] = ['line_kind' => 'item', 'item_id' => $iid, 'qty' => (float)$row['qty'], 'description' => $name, 'site_id' => $nga2];
+                }
+            }
+            if ($dlines) {
+                $tid = Txn::save('inventory_dispatch', ['txn_date' => $d(0), 'site_id' => $nga2, 'site2_id' => $not, 'status' => 'open',
+                    'memo' => 'Request ' . $outlet['request_no'] . ', ' . $outlet['label'] . ' (Naga Cold Storage 2)'], $dlines);
+                DispatchRequests::linkDispatch((int)$tid, $outlet['id'], $not, $d(0));
+            }
+        }
+        Auth::actAs($admin);
+    }
+
     // ---------------------------------------------------------------- security examples
     $salesrep = $user('salesrep');
     $arclerk = $user('arclerk');

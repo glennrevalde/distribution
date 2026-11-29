@@ -2175,4 +2175,68 @@ CREATE TABLE customer_checks (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 
+-- v12: what a DSP / cashier asks the warehouses for (Inventory > Dispatch Requests), how the dispatcher allocates it
+-- to the warehouses (Inventory > Dispatch Allocation), and the dispatches made against it (Dispatch Inventory).
+-- One request per site and date; a line is an item in one unit of its U/M set (kg, pack, box of 20, crate ...).
+DROP TABLE IF EXISTS dispatch_request_txns;
+DROP TABLE IF EXISTS dispatch_allocations;
+DROP TABLE IF EXISTS dispatch_request_lines;
+DROP TABLE IF EXISTS dispatch_requests;
+CREATE TABLE dispatch_requests (
+  id            INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  request_no    VARCHAR(20)  NOT NULL,
+  request_date  DATE         NOT NULL,                     -- the day the stock is wanted
+  site_id       INT UNSIGNED NOT NULL,                     -- the DSP's site: where the stock goes
+  sales_rep_id  INT UNSIGNED NULL,                         -- the DSP / cashier of the site when it was placed
+  status        VARCHAR(12)  NOT NULL DEFAULT 'submitted', -- submitted, cancelled (allocated and dispatched are worked out)
+  memo          VARCHAR(255) NULL,
+  requested_by  INT UNSIGNED NULL,
+  submitted_at  DATETIME     NOT NULL,
+  updated_by    INT UNSIGNED NULL,
+  updated_at    DATETIME     NULL,
+  allocated_by  INT UNSIGNED NULL,
+  allocated_at  DATETIME     NULL,
+  cancelled_by  INT UNSIGNED NULL,
+  cancelled_at  DATETIME     NULL,
+  UNIQUE KEY uq_dreq_no (request_no),
+  UNIQUE KEY uq_dreq_site_date (request_date, site_id),
+  KEY ix_dreq_rep (sales_rep_id),
+  KEY ix_dreq_status (status, request_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE dispatch_request_lines (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  request_id   INT UNSIGNED NOT NULL,
+  item_id      INT UNSIGNED NOT NULL,
+  uom_id       INT UNSIGNED NOT NULL DEFAULT 0,            -- the unit asked in (0: the item's own unit, no U/M set)
+  unit_code    VARCHAR(20)  NOT NULL DEFAULT '',
+  factor       DECIMAL(15,6) NOT NULL DEFAULT 1,           -- base units in one (1 for a crate: crates are counted)
+  is_crate     TINYINT(1)   NOT NULL DEFAULT 0,
+  qty          DECIMAL(15,4) NOT NULL DEFAULT 0,
+  UNIQUE KEY uq_drl (request_id, item_id, uom_id),
+  KEY ix_drl_item (item_id),
+  CONSTRAINT fk_drl_request FOREIGN KEY (request_id) REFERENCES dispatch_requests(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE dispatch_allocations (
+  id           INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  request_id   INT UNSIGNED NOT NULL,
+  item_id      INT UNSIGNED NOT NULL,
+  uom_id       INT UNSIGNED NOT NULL DEFAULT 0,
+  from_site_id INT UNSIGNED NOT NULL,                      -- the warehouse it is to come from
+  qty          DECIMAL(15,4) NOT NULL DEFAULT 0,           -- in the unit of the request line
+  UNIQUE KEY uq_dal (request_id, item_id, uom_id, from_site_id),
+  KEY ix_dal_site (from_site_id, item_id),
+  CONSTRAINT fk_dal_request FOREIGN KEY (request_id) REFERENCES dispatch_requests(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE dispatch_request_txns (
+  request_id   INT UNSIGNED NOT NULL,
+  txn_id       BIGINT UNSIGNED NOT NULL,                   -- an Inventory Dispatch made for the request
+  linked_at    DATETIME     NULL,
+  PRIMARY KEY (request_id, txn_id),
+  KEY ix_drt_txn (txn_id),
+  CONSTRAINT fk_drt_request FOREIGN KEY (request_id) REFERENCES dispatch_requests(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;
