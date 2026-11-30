@@ -11,20 +11,41 @@ declare(strict_types=1);
  *   Cash summary           by payment type: the sales and the collections, and the total to remit
  *
  * Whose transactions: those keyed at a POS terminal by the DSP's user (a cashier), and the others made for the DSP as
- * the sales rep of the sale (a van's sales receipt), or keyed by the DSP's user with no sales rep on them.
+ * the sales rep of the sale (a van's sales receipt), or keyed by the DSP's user with no sales rep on them. v13: a
+ * cashier set up only as a POS user (not on the Sales Rep List) is a DSP too: the transactions of the user.
  * Amounts include VAT, as the customer paid them. Voided, pending and suspended transactions are left out.
  */
 final class DspReport
 {
-    /** The reps a user may report on: [rep id => name]. A user without the POS cashier reports has only their own. */
-    public static function reps(): array
+    /**
+     * v13: the DSPs a user may report on, by group (DispatchRequests::dspChoices(): the van salesmen, cashiers and
+     * people answerable for a site; the other sales representatives; the POS users not on the Sales Rep List yet,
+     * "u12"). A user without the POS cashier reports has only themselves. [group => [value => label]]
+     */
+    public static function choices(): array
     {
-        $all = DispatchRequests::ready() ? DispatchRequests::dsps() : DB::pairs("SELECT id, name FROM sales_reps WHERE is_active = 1 AND rep_type IN ('cashier', 'van') ORDER BY name");
         if (self::ownOnly()) {
-            $own = self::ownRep();
-            return $own ? [$own => (string)DB::value('SELECT name FROM sales_reps WHERE id = :id', ['id' => $own])] : [];
+            $own = self::own();
+            if ($own === '') {
+                return [];
+            }
+            $r = self::pick($own);
+            return ['You' => [$own => (string)$r['name']]];
         }
-        return $all;
+        if (DispatchRequests::ready()) {
+            return DispatchRequests::dspChoices();
+        }
+        return ['DSPs and cashiers' => array_map('strval', DB::pairs("SELECT id, name FROM sales_reps WHERE is_active = 1 ORDER BY name"))];
+    }
+
+    /** The choices in one list: value => label */
+    public static function flat(array $choices): array
+    {
+        $out = [];
+        foreach ($choices as $opts) {
+            $out += $opts;
+        }
+        return $out;
     }
 
     /** May the user see only their own report? (they cannot open the POS Sales by Cashier report) */
@@ -33,26 +54,67 @@ final class DspReport
         return !Access::page('rpt.pos_sales_cashier');
     }
 
-    /** The rep the user is (sales_reps.user_id), or null */
-    public static function ownRep(): ?int
+    /** The user as a DSP: their person on the Sales Rep List ("5"), or themselves when they work a POS counter ("u9"); '' */
+    public static function own(): string
     {
         $uid = (int)Auth::id();
         if (!$uid) {
-            return null;
+            return '';
         }
         $id = (int)DB::value('SELECT id FROM sales_reps WHERE user_id = :u AND is_active = 1 ORDER BY id LIMIT 1', ['u' => $uid]);
-        return $id ?: null;
+        if ($id) {
+            return (string)$id;
+        }
+        if (DispatchRequests::ready()) {
+            foreach (DispatchRequests::posUsers() as $u) {
+                if ((int)$u['id'] === $uid) {
+                    return 'u' . $uid;
+                }
+            }
+        }
+        return '';
+    }
+
+    /** The rep the user is (sales_reps.user_id), or null */
+    public static function ownRep(): ?int
+    {
+        $own = self::own();
+        return ctype_digit($own) ? (int)$own : null;
+    }
+
+    /**
+     * The DSP of a value of choices(): id (0 for a POS user not on the Sales Rep List), name, rep_type, user_id,
+     * user_name, site_id, site_name; or null
+     */
+    public static function pick(string $value): ?array
+    {
+        if (ctype_digit($value) && $value !== '') {
+            return self::rep((int)$value);
+        }
+        if (!preg_match('/^u(\d+)$/', $value, $m)) {
+            return null;
+        }
+        $u = DB::row("SELECT u.id, COALESCE(NULLIF(u.full_name, ''), u.username) AS name, u.pos_default_site_id, s.name AS site_name
+                        FROM users u LEFT JOIN sites s ON s.id = u.pos_default_site_id WHERE u.id = :id", ['id' => (int)$m[1]]);
+        if (!$u) {
+            return null;
+        }
+        return ['id' => 0, 'name' => (string)$u['name'], 'rep_type' => 'cashier', 'user_id' => (int)$u['id'], 'user_name' => (string)$u['name'],
+            'site_id' => $u['pos_default_site_id'] ? (int)$u['pos_default_site_id'] : null, 'site_name' => (string)($u['site_name'] ?? '')];
     }
 
     /** The rep with their user and the site they run: id, name, rep_type, user_id, user_name, site_id, site_name */
     public static function rep(int $id): ?array
     {
-        $r = DB::row("SELECT r.id, r.name, r.rep_type, r.user_id, COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name
+        $r = DB::row("SELECT r.id, r.name, r.rep_type, r.user_id, COALESCE(NULLIF(u.full_name, ''), u.username) AS user_name, u.pos_default_site_id
                         FROM sales_reps r LEFT JOIN users u ON u.id = r.user_id WHERE r.id = :id", ['id' => $id]);
         if (!$r) {
             return null;
         }
         $site = DB::row('SELECT id, name FROM sites WHERE sales_rep_id = :r AND is_active = 1 ORDER BY id LIMIT 1', ['r' => $id]);
+        if (!$site && $r['pos_default_site_id']) {
+            $site = DB::row('SELECT id, name FROM sites WHERE id = :s', ['s' => (int)$r['pos_default_site_id']]);
+        }
         $r['id'] = (int)$r['id'];
         $r['user_id'] = (int)($r['user_id'] ?? 0);
         $r['site_id'] = $site ? (int)$site['id'] : null;
@@ -63,13 +125,18 @@ final class DspReport
     /** SQL: the transactions of the rep (t is the transactions table) */
     private static function whose(array $rep, array &$p): string
     {
-        $p['dr_rep'] = $rep['id'];
-        $own = '(t.terminal_id IS NULL AND t.sales_rep_id = :dr_rep)';
+        $parts = [];
+        if ($rep['id']) {
+            $p['dr_rep'] = $rep['id'];
+            $parts[] = '(t.terminal_id IS NULL AND t.sales_rep_id = :dr_rep)';
+        }
         if ($rep['user_id']) {
             $p['dr_u1'] = $rep['user_id'];
             $p['dr_u2'] = $rep['user_id'];
-            $own = "(($own) OR (t.terminal_id IS NOT NULL AND t.created_by = :dr_u1) OR (t.terminal_id IS NULL AND t.sales_rep_id IS NULL AND t.created_by = :dr_u2))";
+            $parts[] = '(t.terminal_id IS NOT NULL AND t.created_by = :dr_u1)';
+            $parts[] = '(t.terminal_id IS NULL AND t.sales_rep_id IS NULL AND t.created_by = :dr_u2)';
         }
+        $own = $parts ? '(' . implode(' OR ', $parts) . ')' : '1 = 0';
         [$sf, $sp] = Access::siteFilter('t.site_id', 'drs');
         $p += $sp;
         return $own . $sf;

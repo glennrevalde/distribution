@@ -55,10 +55,13 @@ handle_post(function () use ($pageKey, $a, $req) {
             $lines[(int)$iid][(int)$uid] = $v;
         }
     }
-    $id = DispatchRequests::save($a === 'edit' ? $req : null, $site, $date, $lines, (string)p('memo'));
+    $id = DispatchRequests::save($a === 'edit' ? $req : null, $site, $date, $lines, (string)p('memo'), (string)p('dsp'), p('set_site_dsp') === '1');
     $r = DispatchRequests::load($id);
+    $done = DispatchRequests::$saved;
     flash('success', 'Request ' . $r['request_no'] . ' ' . ($a === 'edit' ? 'updated' : 'submitted') . ' for ' . fdate($r['request_date'])
-        . '. The dispatcher sees it on Dispatch Allocation.');
+        . ($r['dsp_name'] ? ' (' . $r['dsp_name'] . ')' : '') . '. The dispatcher sees it on Dispatch Allocation.'
+        . (isset($done['added']) ? ' ' . $done['added'] . ' was added to the Sales Rep List.' : '')
+        . (isset($done['site']) ? ' ' . ($r['dsp_name'] ?: 'The DSP') . ' is now the DSP / cashier of ' . $done['site'] . ' on the Inventory Site List.' : ''));
     redirect(url($pageKey, ['a' => 'view', 'id' => $id]));
 });
 
@@ -79,7 +82,7 @@ if ($a === 'list') {
     }
     [$sf, $sp] = Access::siteFilter('d.site_id', 'drs');
     $rows = DB::all("SELECT d.*, s.name AS site_name, rep.name AS dsp_name, u.full_name AS requested_name, au.full_name AS allocated_name
-                       FROM dispatch_requests d JOIN sites s ON s.id = d.site_id LEFT JOIN sales_reps rep ON rep.id = d.sales_rep_id
+                       FROM dispatch_requests d JOIN sites s ON s.id = d.site_id LEFT JOIN sales_reps rep ON rep.id = COALESCE(d.sales_rep_id, s.sales_rep_id)
                        LEFT JOIN users u ON u.id = d.requested_by LEFT JOIN users au ON au.id = d.allocated_by
                        $w $sf ORDER BY d.request_date DESC, s.id", $p + $sp);
     $ids = array_map(fn($r) => (int)$r['id'], $rows);
@@ -177,7 +180,7 @@ if ($a === 'view') {
     <dl class="drq-facts">
       <dt>Date requested</dt><dd><?= h(fdate($req['request_date'])) ?></dd>
       <dt>Request for</dt><dd><?= SiteMark::html($req['site_id'], $req['site_name']) ?></dd>
-      <dt>DSP / cashier</dt><dd><?= h($req['dsp_name'] ?: 'No DSP set on the site') ?></dd>
+      <dt>DSP / cashier</dt><dd><?= h($req['dsp_name'] ?: 'No DSP chosen') ?></dd>
       <dt>Placed by</dt><dd><?= h($req['requested_name'] ?? '') ?>, <?= h(fdatetime($req['submitted_at'])) ?><?php if ($req['updated_at']): ?><span class="text-muted"> (changed <?= h(fdatetime($req['updated_at'])) ?>)</span><?php endif; ?></dd>
       <?php if ($req['allocated_at']): ?><dt>Allocated by</dt><dd><?= h($req['allocated_name'] ?? '') ?>, <?= h(fdatetime($req['allocated_at'])) ?></dd><?php endif; ?>
       <?php if ($dispatches): ?><dt>Dispatched</dt><dd><?php foreach ($dispatches as $i => $d): ?><?= $i ? ', ' : '' ?><?= safe_link('inv.dispatch', ['a' => 'view', 'id' => $d['id']], $d['txn_no']) ?><?= (int)$d['is_voided'] ? ' <span class="text-muted">(void)</span>' : '' ?><?php endforeach; ?></dd><?php endif; ?>
@@ -270,12 +273,38 @@ if (is_post()) {
         }
     }
 }
+// v13: the DSP / cashier is chosen in a box: the person answerable for the site comes first (Inventory Site List);
+// a site with no one yet takes the person chosen when "Make ... the DSP of the site" stays ticked
 $dsp = DispatchRequests::dspOf($siteId);
 $siteOpts = [];
+$siteDsp = [];
 foreach ($sites as $sid => $sn) {
     $d = DispatchRequests::dspOf((int)$sid);
     $siteOpts[$sid] = $sn . ($d ? ' (' . $d['name'] . ')' : '');
+    $siteDsp[$sid] = $d ? (int)$d['id'] : 0;
 }
+$dspChoices = DispatchRequests::dspChoices();
+$dspValue = is_post() ? (string)p('dsp')
+    : (($req && $req['sales_rep_id'] && (int)$req['site_id'] === $siteId) ? (string)(int)$req['sales_rep_id'] : DispatchRequests::suggestDsp($siteId));
+$dspFound = false;
+foreach ($dspChoices as $g) {
+    $dspFound = $dspFound || isset($g[$dspValue]);
+}
+if (!$dspFound && $dspValue !== '' && ctype_digit($dspValue)) {
+    // a person no longer active, kept on the request
+    $dspChoices['On this request'] = [$dspValue => (string)DB::value('SELECT name FROM sales_reps WHERE id = :id', ['id' => (int)$dspValue])];
+}
+$setSiteDsp = is_post() ? p('set_site_dsp') === '1' : true;
+$dspSelect = '<select class="form-select form-select-sm" name="dsp" id="drqDsp" data-combo' . QuickAdd::attr('rep') . '>'
+    . '<option value="">' . ($dspChoices ? '— choose the DSP / cashier —' : '— none on the Sales Rep List yet —') . '</option>';
+foreach ($dspChoices as $group => $opts) {
+    $dspSelect .= '<optgroup label="' . h($group) . '">';
+    foreach ($opts as $v => $label) {
+        $dspSelect .= '<option value="' . h((string)$v) . '"' . ((string)$v === $dspValue ? ' selected' : '') . '>' . h($label) . '</option>';
+    }
+    $dspSelect .= '</optgroup>';
+}
+$dspSelect .= '</select>';
 $colN = 6 + count($wh);
 $title = $req ? 'Edit Dispatch Request ' . $req['request_no'] : 'New Dispatch Request';
 layout_start($title, ['actions' => btn_link($req ? url($pageKey, ['a' => 'view', 'id' => $req['id']]) : url($pageKey), $req ? 'Cancel' : 'All requests', 'btn-outline-secondary', $req ? '' : 'arrow-left'),
@@ -293,7 +322,10 @@ layout_start($title, ['actions' => btn_link($req ? url($pageKey, ['a' => 'view',
   <div class="row g-2 drq-head-fields">
     <?= input_field('request_date', 'Date requested', $date, ['type' => 'date', 'class' => 'col-6 col-md-3 col-xl-2', 'extra' => 'data-drq-reload']) ?>
     <?= select_field('site_id', 'Request for (DSP site)', $siteOpts, $siteId, ['class' => 'col-6 col-md-4 col-xl-3', 'extra' => 'data-drq-reload data-no-combo', 'no_add' => true]) ?>
-    <div class="col-12 col-md-5 col-xl-3"><label class="form-label">DSP / cashier</label><div class="drq-dsp"><?= $dsp ? '<i class="bi bi-person-badge"></i> ' . h($dsp['name']) . '<span>' . h(SalesReps::typeText($dsp['rep_type'])) . '</span>' : '<span class="text-muted">No DSP set on this site (Inventory Site List)</span>' ?></div></div>
+    <div class="col-12 col-md-5 col-xl-3 drq-dsp-field" data-site-dsp="<?= h(json_encode($siteDsp)) ?>"><label class="form-label" for="drqDsp">DSP / cashier</label><?= $dspSelect ?>
+      <?php if (!$dspChoices): ?><div class="form-text">Add the DSP with <em>Add new</em> in the box, or on the Sales Rep List (Kind: Van salesman or Cashier).</div><?php endif; ?>
+      <label class="drq-setsite"<?= $dsp ? ' hidden' : '' ?>><input class="form-check-input" type="checkbox" name="set_site_dsp" value="1"<?= $setSiteDsp ? ' checked' : '' ?>>
+        <span>Also make them the DSP / cashier of <strong data-drq-site-name><?= h($sites[$siteId]) ?></strong> (Inventory Site List)</span></label></div>
     <?= input_field('memo', 'Memo', is_post() ? (string)p('memo') : ($req['memo'] ?? ''), ['class' => 'col-12 col-xl-4', 'extra' => 'maxlength="255" placeholder="For the dispatcher (optional)"']) ?>
   </div>
 </section>

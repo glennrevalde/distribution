@@ -137,7 +137,20 @@ The system serves any number of companies. Each has its **own database**, so no 
 
 The User's Manual (Help button on every page) has a chapter on all of this: **8. Distribution and Crates**.
 
-### Updating from the previous version (v12)
+### Updating from the previous version (v13)
+
+No database update: copy the new program files over the old ones (back up first). `2027_06_14_dispatch_requests.sql` (v12) must be in already; **Database updates** shows it if it is not.
+
+What is fixed and new:
+
+- **The DSP / cashier box on Dispatch Requests.** The DSP of a request used to be read only from the site: when the van salesman or cashier was on the Sales Rep List but not named as answerable for the site on the Inventory Site List, the form only said *No DSP set on this site* and gave no box to choose from. The request form now has a **DSP / cashier** drop-down (type to search) listing everyone who can take stock out, whatever Kind they have on the Sales Rep List: the van salesmen and cashiers (and anyone answerable for a site) first, then the other sales representatives, then the **POS users not on the Sales Rep List yet** (a cashier set up only as a user with a POS site or the Cashier role). **Add new sales representative** adds someone from the box itself.
+- It starts with the person answerable for the site; else the cashier whose POS site it is; else the user placing the request when they are a DSP. A DSP must be chosen to submit. When the site has no DSP yet, **Also make them the DSP / cashier of** the site (ticked) names the person chosen on the Inventory Site List, so the next request, the transfer closing and the reports start with them. A POS user chosen is added to the Sales Rep List (van salesman for a van site, else cashier, linked to the user, and kept as a customer for shortages like everyone on the list).
+- The DSP is kept on the request; requests saved before without one show the site's DSP (Dispatch Requests, Dispatch Allocation, Dispatch Inventory, Unserved Dispatch Requests and its DSP / cashier filter).
+- **DSP Sales & Collection Report**: the DSP / cashier box lists the same people in the same groups, a POS user not on the Sales Rep List included (their counter sales); a cashier still sees only their own report.
+- **Unserved Dispatch Requests**: the DSP / cashier filter lists everyone on the Sales Rep List.
+- **Inventory Site List**: the field is now named **DSP / cashier answerable (van salesman or cashier)** and the column **DSP / cashier**, so it is clear where a site's DSP is set.
+
+### Updating from v12
 
 One database update, `database/migrations/2027_06_14_dispatch_requests.sql`, adds four tables (`dispatch_requests`, `dispatch_request_lines`, `dispatch_allocations`, `dispatch_request_txns`), the number series `DRQ-` and four pages, and gives the pages to the roles that already have the pages next to them (Dispatch Inventory, the POS Register, the Transfer Reports and the POS Sales - Detailed DSP Report). No existing table, column or record changes. It is written for MySQL 5.5 (InnoDB, utf8mb4, like the other tables) and can be run twice safely. Run `2027_05_31_pos_dsp_report.sql` (v11) first if it is not in yet; **Database updates** runs them in order.
 

@@ -52,7 +52,7 @@ layout_start('Inventory Site List', ['actions' => page_link('inv.transfers', ['a
 ?>
 <div class="row g-3">
   <div class="col-lg-7"><div class="card"><div class="table-responsive"><table class="table table-sm table-hover mb-0">
-    <thead><tr><th>Code</th><th>Name</th><th>Type</th><?= $repCol ? '<th>Answerable</th>' : '' ?><th>Address</th><th class="num">Items</th><th class="num">Units</th><th class="num">POS</th><th></th></tr></thead>
+    <thead><tr><th>Code</th><th>Name</th><th>Type</th><?= $repCol ? '<th>DSP / cashier</th>' : '' ?><th>Address</th><th class="num">Items</th><th class="num">Units</th><th class="num">POS</th><th></th></tr></thead>
     <?php foreach ($sites as $s): ?>
       <tr class="<?= (int)$s['is_active'] ? '' : 'text-muted' ?>"><td><?= h($s['code']) ?></td><td><?= h($s['name']) ?></td><td><?= h($types[$s['site_type']] ?? ucfirst($s['site_type'])) ?></td><?= $repCol ? '<td class="small">' . h((string)$s['rep_name']) . '</td>' : '' ?><td class="small"><?= h($s['address']) ?></td>
         <td class="num"><?= (int)$s['items'] ?></td><td class="num"><?= qty($s['qty']) ?></td><td class="num"><?= (int)$s['terminals'] ?></td>
@@ -67,7 +67,7 @@ layout_start('Inventory Site List', ['actions' => page_link('inv.transfers', ['a
       <?= input_field('name', 'Name', fv('name', $edit), ['class' => 'col-md-8', 'required' => true]) ?>
       <?= select_field('site_type', 'Type', $types, fv('site_type', $edit, 'warehouse'), ['class' => 'col-md-6']) ?>
       <?= check_field('is_active', 'Active', fv('is_active', $edit, 1), 'col-md-6') ?>
-      <?php if ($repCol): ?><?= select_field('sales_rep_id', 'Van salesman or cashier answerable', SalesReps::pickers(), fv('sales_rep_id', $edit), ['blank' => '— none —', 'class' => 'col-12', 'no_add' => true, 'extra' => QuickAdd::attr('rep')]) ?><?php endif; ?>
+      <?php if ($repCol): ?><?= select_field('sales_rep_id', 'DSP / cashier answerable (van salesman or cashier)', SalesReps::pickers(), fv('sales_rep_id', $edit), ['blank' => '— none —', 'class' => 'col-12', 'no_add' => true, 'extra' => QuickAdd::attr('rep')]) ?><?php endif; ?>
       <div class="col-12"><label class="form-label">Address</label><input class="form-control form-control-sm" name="address" value="<?= h(fv('address', $edit)) ?>"></div>
       <div class="col-12"><?= save_buttons('Save site', $edit ? url($pageKey) : null, Access::can($pageKey, 'create')) ?></div>
     </div></form>

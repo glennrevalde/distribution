@@ -1610,10 +1610,10 @@ tr.ds-just-added > td { animation: ds-added 1.4s var(--ease); }
 .drq-co { font-size: .82rem; font-weight: 600; color: var(--steel); }
 .drq-title { margin: .1rem 0 0; font-family: var(--font-title); font-size: 1.45rem; font-weight: 700; color: var(--ink); line-height: 1.15; }
 .drq-head-st { padding-top: .2rem; }
-.drq-dsp { display: flex; align-items: center; gap: .45rem; min-height: calc(1.5em + .5rem + 2px); padding: .2rem .65rem; border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: var(--panel-2); box-shadow: var(--sunk); font-weight: 600; color: var(--ink); }
-.drq-dsp .bi { color: var(--cold); }
-.drq-dsp span { font-weight: 400; font-size: .8rem; color: var(--steel); }
+.drq-setsite { display: flex; align-items: flex-start; gap: .4rem; margin: .4rem 0 0; font-size: .8rem; line-height: 1.35; color: var(--steel); cursor: pointer; }
+.drq-setsite[hidden] { display: none; }
+.drq-setsite .form-check-input { margin-top: .1rem; flex: none; }
+.drq-setsite strong { color: var(--ink); font-weight: 600; }
 .drq-facts { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: .45rem 1rem; margin: 0; font-size: .9rem; }
 .drq-facts dt { font-weight: 500; color: var(--steel); }
 .drq-facts dd { margin: 0; color: var(--ink); }

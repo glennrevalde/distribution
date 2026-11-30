@@ -85,12 +85,138 @@ final class DispatchRequests
         return $siteName . ($dspName !== '' ? ' (' . $dspName . ')' : '');
     }
 
-    /** The DSPs: sales representatives who are cashiers or run a van, and those with a site; id => name */
+    /**
+     * The people a report can be filtered by: every active person of the Sales Rep List (a DSP may be kept there as a
+     * van salesman, a cashier or a sales representative), and anyone named on a request; id => name
+     */
     public static function dsps(): array
     {
         return DB::pairs("SELECT r.id, r.name FROM sales_reps r
-                           WHERE r.is_active = 1 AND (r.rep_type IN ('cashier', 'van') OR r.id IN (SELECT sales_rep_id FROM sites WHERE sales_rep_id IS NOT NULL))
+                           WHERE r.is_active = 1 OR r.id IN (SELECT sales_rep_id FROM dispatch_requests WHERE sales_rep_id IS NOT NULL)
                            ORDER BY r.name");
+    }
+
+    /**
+     * v13: the users who work a POS counter and are not on the Sales Rep List yet (a cashier set up only as a user):
+     * active users with a POS site, or with a role that rings up sales (POS Register). [['id', 'name', 'site_id'], ...]
+     */
+    public static function posUsers(): array
+    {
+        return DB::all("SELECT u.id, COALESCE(NULLIF(u.full_name, ''), u.username) AS name, u.pos_default_site_id AS site_id
+                          FROM users u
+                         WHERE u.status = 'active' AND u.is_platform = 0
+                           AND NOT EXISTS (SELECT 1 FROM sales_reps r WHERE r.user_id = u.id)
+                           AND (u.pos_default_site_id IS NOT NULL
+                                OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles ro ON ro.id = ur.role_id AND ro.is_admin = 0
+                                             JOIN role_page_access a ON a.role_id = ur.role_id AND a.allowed = 1 AND a.can_create = 1
+                                             JOIN pages p ON p.id = a.page_id AND p.page_key = 'pos.register'
+                                            WHERE ur.user_id = u.id))
+                         ORDER BY 2");
+    }
+
+    /**
+     * v13: the choices of the DSP / cashier box, by group: the van salesmen, cashiers and people answerable for a site;
+     * the other sales representatives; the POS users not on the Sales Rep List yet ("u12": they are added to it when
+     * chosen). [group => [value => label]]
+     */
+    public static function dspChoices(): array
+    {
+        $groups = ['DSPs and cashiers' => [], 'Sales representatives' => [], 'POS users not on the Sales Rep List yet' => []];
+        $assigned = array_flip(array_map('intval', DB::column('SELECT DISTINCT sales_rep_id FROM sites WHERE sales_rep_id IS NOT NULL')));
+        foreach (DB::all('SELECT id, name, rep_type FROM sales_reps WHERE is_active = 1 ORDER BY name') as $r) {
+            $dsp = in_array((string)$r['rep_type'], ['cashier', 'van'], true) || isset($assigned[(int)$r['id']]);
+            $groups[$dsp ? 'DSPs and cashiers' : 'Sales representatives'][(string)(int)$r['id']] = $r['name'] . ' (' . SalesReps::typeText($r['rep_type']) . ')';
+        }
+        foreach (self::posUsers() as $u) {
+            $groups['POS users not on the Sales Rep List yet']['u' . (int)$u['id']] = $u['name'] . ' (POS user)';
+        }
+        return array_filter($groups);
+    }
+
+    /**
+     * v13: the DSP a request of a site starts with: the person answerable for the site (Inventory Site List); else the
+     * person of the user whose POS site it is, or that user; else the person of the user placing the request, or that
+     * user when they work a POS counter. A value of dspChoices(), or '' when there is no one.
+     */
+    public static function suggestDsp(int $siteId): string
+    {
+        $rep = (int)DB::value('SELECT r.id FROM sites s JOIN sales_reps r ON r.id = s.sales_rep_id AND r.is_active = 1 WHERE s.id = :s', ['s' => $siteId]);
+        if ($rep) {
+            return (string)$rep;
+        }
+        $rep = (int)DB::value("SELECT r.id FROM users u JOIN sales_reps r ON r.user_id = u.id AND r.is_active = 1
+                                WHERE u.pos_default_site_id = :s AND u.status = 'active' ORDER BY r.id LIMIT 1", ['s' => $siteId]);
+        if ($rep) {
+            return (string)$rep;
+        }
+        $pos = self::posUsers();
+        foreach ($pos as $u) {
+            if ((int)$u['site_id'] === $siteId) {
+                return 'u' . (int)$u['id'];
+            }
+        }
+        $uid = (int)Auth::id();
+        if ($uid) {
+            $rep = (int)DB::value('SELECT id FROM sales_reps WHERE user_id = :u AND is_active = 1 ORDER BY id LIMIT 1', ['u' => $uid]);
+            if ($rep) {
+                return (string)$rep;
+            }
+            foreach ($pos as $u) {
+                if ((int)$u['id'] === $uid) {
+                    return 'u' . $uid;
+                }
+            }
+        }
+        return '';
+    }
+
+    /**
+     * v13: the sales rep id of a DSP / cashier box value. A POS user ("u12") is put on the Sales Rep List (as a van
+     * salesman for a van site, else a cashier, linked to the user; a person of the same name not linked to anyone is
+     * linked instead), so the request, the reports and the shortages all know the person by one record.
+     * Returns [rep id or null, the name added to the Sales Rep List or null].
+     */
+    public static function resolveDsp(string $value, int $siteId): array
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return [null, null];
+        }
+        if (ctype_digit($value)) {
+            $id = (int)DB::value('SELECT id FROM sales_reps WHERE id = :id', ['id' => (int)$value]);
+            if (!$id) {
+                fail('The DSP / cashier chosen is not on the Sales Rep List any more. Choose again.');
+            }
+            return [$id, null];
+        }
+        if (!preg_match('/^u(\d+)$/', $value, $m)) {
+            fail('Choose the DSP / cashier from the list.');
+        }
+        $u = DB::row("SELECT id, COALESCE(NULLIF(full_name, ''), username) AS name FROM users WHERE id = :id AND status = 'active'", ['id' => (int)$m[1]]);
+        if (!$u) {
+            fail('The user chosen as DSP / cashier is not active. Choose again.');
+        }
+        $have = (int)DB::value('SELECT id FROM sales_reps WHERE user_id = :u ORDER BY is_active DESC, id LIMIT 1', ['u' => (int)$u['id']]);
+        if ($have) {
+            return [$have, null];
+        }
+        $name = mb_substr(trim((string)$u['name']), 0, 80);
+        $same = DB::row('SELECT id, user_id FROM sales_reps WHERE LOWER(name) = LOWER(:n) LIMIT 1', ['n' => $name]);
+        if ($same && !$same['user_id']) {
+            DB::update('sales_reps', ['user_id' => (int)$u['id'], 'is_active' => 1], 'id = :id', ['id' => (int)$same['id']]);
+            Audit::log('edit', 'coa', 'sales_reps', (int)$same['id'], $name, ['page_key' => 'inv.dispatch_requests',
+                'reason' => 'Linked to the user ' . $name . ', chosen as DSP / cashier on a dispatch request']);
+            return [(int)$same['id'], null];
+        }
+        if ($same) {
+            $name = mb_substr($name . ' (' . $u['id'] . ')', 0, 80);
+        }
+        $type = DB::value('SELECT site_type FROM sites WHERE id = :s', ['s' => $siteId]) === 'van' ? 'van' : 'cashier';
+        $id = DB::insert('sales_reps', ['name' => $name, 'rep_type' => $type, 'user_id' => (int)$u['id'], 'commission_pct' => 0, 'is_active' => 1]);
+        Audit::log('create', 'coa', 'sales_reps', $id, $name, ['page_key' => 'inv.dispatch_requests',
+            'reason' => 'Added to the Sales Rep List as ' . SalesReps::typeText($type) . ': the POS user chosen as DSP / cashier on a dispatch request']);
+        SalesReps::ensureCustomer($id);
+        return [$id, $name];
     }
 
     /** The site a user asks for first: the site they run, their POS site, or the first DSP site they may use */
@@ -295,7 +421,7 @@ final class DispatchRequests
     public static function load(int $id): ?array
     {
         $r = DB::row('SELECT d.*, s.name AS site_name, rep.name AS dsp_name, u.full_name AS requested_name, au.full_name AS allocated_name
-                        FROM dispatch_requests d JOIN sites s ON s.id = d.site_id LEFT JOIN sales_reps rep ON rep.id = d.sales_rep_id
+                        FROM dispatch_requests d JOIN sites s ON s.id = d.site_id LEFT JOIN sales_reps rep ON rep.id = COALESCE(d.sales_rep_id, s.sales_rep_id)
                         LEFT JOIN users u ON u.id = d.requested_by LEFT JOIN users au ON au.id = d.allocated_by WHERE d.id = :id', ['id' => $id]);
         if (!$r) {
             return null;
@@ -314,7 +440,7 @@ final class DispatchRequests
     public static function forDate(string $date): array
     {
         $rows = DB::all("SELECT d.*, s.name AS site_name, rep.name AS dsp_name, u.full_name AS requested_name, au.full_name AS allocated_name
-                           FROM dispatch_requests d JOIN sites s ON s.id = d.site_id LEFT JOIN sales_reps rep ON rep.id = d.sales_rep_id
+                           FROM dispatch_requests d JOIN sites s ON s.id = d.site_id LEFT JOIN sales_reps rep ON rep.id = COALESCE(d.sales_rep_id, s.sales_rep_id)
                            LEFT JOIN users u ON u.id = d.requested_by LEFT JOIN users au ON au.id = d.allocated_by
                           WHERE d.request_date = :d AND d.status <> 'cancelled' ORDER BY s.id", ['d' => $date]);
         return self::withLines($rows);
@@ -389,8 +515,16 @@ final class DispatchRequests
      * Checks and saves a request: $lines [item id => [uom id => qty]]. A new one takes the next number; the DSP of
      * the site is kept with it. Returns the request id.
      */
-    public static function save(?array $req, int $siteId, string $date, array $lines, ?string $memo): int
+    /**
+     * Saves a request. $dsp is the DSP / cashier box (a value of dspChoices(); null keeps the person answerable for the
+     * site); $setSiteDsp also makes that person the one answerable for the site when the site has no one yet.
+     * self::$saved tells the page what else was done (a person added to the Sales Rep List, the site given its DSP).
+     */
+    public static array $saved = [];
+
+    public static function save(?array $req, int $siteId, string $date, array $lines, ?string $memo, ?string $dsp = null, bool $setSiteDsp = false): int
     {
+        self::$saved = [];
         $sites = self::dspSites();
         if (!isset($sites[$siteId])) {
             fail('Choose the site the stock is for (Request for).');
@@ -433,9 +567,25 @@ final class DispatchRequests
         if (!$keep) {
             fail('Type the quantity of at least one item in Place request.');
         }
-        $dsp = self::dspOf($siteId);
         $memo = $memo !== null && trim($memo) !== '' ? mb_substr(trim($memo), 0, 255) : null;
-        return DB::tx(function () use ($req, $clash, $siteId, $date, $keep, $dsp, $memo) {
+        if ($dsp === null) {
+            $dsp = self::suggestDsp($siteId);
+        } elseif (trim($dsp) === '' && DB::value('SELECT 1 FROM sales_reps WHERE is_active = 1 LIMIT 1')) {
+            fail('Choose the DSP / cashier the stock is for.');
+        }
+        return DB::tx(function () use ($req, $clash, $siteId, $date, $keep, $dsp, $setSiteDsp, $memo) {
+            [$repId, $added] = self::resolveDsp((string)$dsp, $siteId);
+            if ($added !== null) {
+                self::$saved['added'] = $added;
+            }
+            if ($repId && $setSiteDsp && !DB::value('SELECT sales_rep_id FROM sites WHERE id = :s', ['s' => $siteId])) {
+                DB::update('sites', ['sales_rep_id' => $repId], 'id = :id', ['id' => $siteId]);
+                $sname = (string)DB::value('SELECT name FROM sites WHERE id = :s', ['s' => $siteId]);
+                Audit::log('edit', 'inv', 'site', $siteId, $sname, ['page_key' => 'inv.dispatch_requests',
+                    'reason' => 'DSP / cashier answerable set to ' . DB::value('SELECT name FROM sales_reps WHERE id = :r', ['r' => $repId]) . ' from a dispatch request']);
+                self::$saved['site'] = $sname;
+            }
+            $dsp = $repId ? ['id' => $repId] : null;
             $now = date('Y-m-d H:i:s');
             if ($req || ($clash && $clash['status'] === 'cancelled')) {
                 $id = $req ? $req['id'] : (int)$clash['id'];
@@ -853,7 +1003,7 @@ final class DispatchRequests
             return [];
         }
         $rows = DB::all("SELECT d.*, s.name AS site_name, rep.name AS dsp_name, u.full_name AS requested_name, au.full_name AS allocated_name
-                           FROM dispatch_requests d JOIN sites s ON s.id = d.site_id LEFT JOIN sales_reps rep ON rep.id = d.sales_rep_id
+                           FROM dispatch_requests d JOIN sites s ON s.id = d.site_id LEFT JOIN sales_reps rep ON rep.id = COALESCE(d.sales_rep_id, s.sales_rep_id)
                            LEFT JOIN users u ON u.id = d.requested_by LEFT JOIN users au ON au.id = d.allocated_by
                           WHERE d.status <> 'cancelled' AND d.request_date BETWEEN :f AND :t
                             AND EXISTS (SELECT 1 FROM dispatch_allocations a WHERE a.request_id = d.id AND a.qty > 0)

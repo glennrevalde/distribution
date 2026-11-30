@@ -416,7 +416,8 @@
       o.textContent = text;
       const key = text.toLocaleLowerCase();
       const before = Array.prototype.find.call(sel.options, (x) => x.value !== '' && x.text.toLocaleLowerCase() > key);
-      sel.insertBefore(o, before || null);
+      // v13: a list in groups (<optgroup>) takes it in the group of the choice it goes before
+      (before ? before.parentNode : sel).insertBefore(o, before || null);
     }
     function boxes() {
       const out = Array.prototype.slice.call(document.querySelectorAll('select[data-add]'));

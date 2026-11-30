@@ -55,11 +55,11 @@ Report::define('dispatch_unserved', [
             $p['s'] = $f['site_id'];
         }
         if ((int)($f['dsp'] ?? 0)) {
-            $w .= ' AND d.sales_rep_id = :rep';
+            $w .= ' AND COALESCE(d.sales_rep_id, s.sales_rep_id) = :rep';
             $p['rep'] = (int)$f['dsp'];
         }
         [$sf, $sp] = Access::siteFilter('d.site_id', 'dus');
-        $ids = array_map('intval', DB::column("SELECT d.id FROM dispatch_requests d WHERE $w $sf ORDER BY d.request_date, d.site_id", $p + $sp));
+        $ids = array_map('intval', DB::column("SELECT d.id FROM dispatch_requests d JOIN sites s ON s.id = d.site_id WHERE $w $sf ORDER BY d.request_date, d.site_id", $p + $sp));
         $reqs = [];
         foreach ($ids as $id) {
             $reqs[] = DispatchRequests::load($id);

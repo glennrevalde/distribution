@@ -15,13 +15,19 @@ declare(strict_types=1);
  */
 $pageKey = 'rpt.dsp_sales_collection';
 $date = gdate('date') ?: today();
-$reps = DspReport::reps();
-$repId = gint('rep_id');
-if (!$repId || !isset($reps[$repId])) {
-    $own = DspReport::ownRep();
-    $repId = $own && isset($reps[$own]) ? $own : (int)(array_key_first($reps) ?? 0);
+// v13: every DSP to choose from, by group: van salesmen and cashiers, the other sales representatives, and the POS
+// users not on the Sales Rep List yet ("u9"); a cashier without the cashier reports has only themselves
+$choices = DspReport::choices();
+$flat = DspReport::flat($choices);
+$dspValue = (string)(g('dsp') ?? '');
+if ($dspValue === '' && gint('rep_id')) {
+    $dspValue = (string)gint('rep_id');
 }
-$rep = $repId ? DspReport::rep($repId) : null;
+if (!isset($flat[$dspValue])) {
+    $own = DspReport::own();
+    $dspValue = $own !== '' && isset($flat[$own]) ? $own : (string)(array_key_first($flat) ?? '');
+}
+$rep = $dspValue !== '' ? DspReport::pick($dspValue) : null;
 $print = g('print') === '1';
 if ($print) {
     Access::require($pageKey, 'print');
@@ -160,7 +166,7 @@ if ($print) {
 
 $actions = '';
 if ($data && Access::can($pageKey, 'print')) {
-    $actions = btn_link(current_url(['print' => '1', 'rep_id' => $repId, 'date' => $date]), 'Print', 'btn-primary', 'printer');
+    $actions = btn_link(current_url(['print' => '1', 'dsp' => $dspValue, 'rep_id' => null, 'date' => $date]), 'Print', 'btn-primary', 'printer');
 }
 layout_start('DSP Sales & Collection Report', ['actions' => $actions]);
 ?>
@@ -168,8 +174,11 @@ layout_start('DSP Sales & Collection Report', ['actions' => $actions]);
   <input type="hidden" name="p" value="<?= h($pageKey) ?>">
   <div class="col-6 col-md-auto"><label class="form-label" for="dsrDate">Date</label><input class="form-control form-control-sm" type="date" id="dsrDate" name="date" value="<?= h($date) ?>" onchange="this.form.submit()"></div>
   <div class="col-6 col-md-auto"><label class="form-label" for="dsrRep">DSP / cashier</label>
-    <select class="form-select form-select-sm" id="dsrRep" name="rep_id" data-no-combo onchange="this.form.submit()"<?= count($reps) < 2 ? ' disabled' : '' ?>><?= options($reps, $repId ?: '') ?></select>
-    <?php if (count($reps) < 2 && $repId): ?><input type="hidden" name="rep_id" value="<?= (int)$repId ?>"><?php endif; ?></div>
+    <select class="form-select form-select-sm" id="dsrRep" name="dsp" data-no-combo onchange="this.form.submit()"<?= count($flat) < 2 ? ' disabled' : '' ?>>
+      <?php if (!$flat): ?><option value="">No DSP or cashier yet</option><?php endif; ?>
+      <?php foreach ($choices as $group => $opts): ?><optgroup label="<?= h($group) ?>"><?= options($opts, $dspValue) ?></optgroup><?php endforeach; ?>
+    </select>
+    <?php if (count($flat) < 2 && $dspValue !== ''): ?><input type="hidden" name="dsp" value="<?= h($dspValue) ?>"><?php endif; ?></div>
   <div class="col-12 col-md-auto"><button class="btn btn-sm btn-secondary w-100"><i class="bi bi-arrow-repeat"></i> Refresh</button></div>
 </form>
 <?php if (!$rep): ?>
@@ -178,7 +187,7 @@ layout_start('DSP Sales & Collection Report', ['actions' => $actions]);
       : 'There is no DSP or cashier yet. Add one on the Sales Rep List (type Cashier or Van salesman) and link the site they run.' ?></div>
 <?php else: ?>
   <div class="card dsr-card"><?php $sheet(); ?></div>
-  <p class="dsr-hint text-muted small no-print">Amounts include VAT. The sales are those made with <?= h($rep['name']) ?> as the sales rep<?php if ($rep['user_id']): ?> and those keyed by <?= h($rep['user_name'] ?: $rep['name']) ?> at a POS counter, less the returns taken there<?php endif; ?>.
+  <p class="dsr-hint text-muted small no-print">Amounts include VAT. <?php if ($rep['id']): ?>The sales are those made with <?= h($rep['name']) ?> as the sales rep<?php if ($rep['user_id']): ?> and those keyed by <?= h($rep['user_name'] ?: $rep['name']) ?> at a POS counter, less the returns taken there<?php endif; ?>.<?php else: ?>The sales are those <?= h($rep['name']) ?> keyed at a POS counter, less the returns taken there, and those keyed with no sales rep on them. <?= h($rep['name']) ?> is not on the Sales Rep List yet: add them there (Kind: Cashier) to count the sales made with them as the sales rep too.<?php endif; ?>
     <?php if ($data['txn_count']): ?><?= (int)$data['txn_count'] ?> transaction<?= $data['txn_count'] === 1 ? '' : 's' ?> on this date.<?php endif; ?></p>
 <?php endif; ?>
 <?php
