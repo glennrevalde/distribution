@@ -174,7 +174,7 @@ if ($a === 'link') {
           <?php foreach ($sites as $sid => $sn): ?>
             <div class="form-check"><input class="form-check-input" type="checkbox" name="sites[]" value="<?= (int)$sid ?>" id="s<?= (int)$sid ?>" <?= in_array((int)$sid, $selSites, true) ? 'checked' : '' ?>><label class="form-check-label" for="s<?= (int)$sid ?>"><?= h($sn) ?></label></div>
           <?php endforeach; ?>
-          <div class="small text-muted mt-1">None ticked = all sites the roles allow.</div>
+          <div class="small text-muted mt-1">Ticked sites are the sites the user works at, even when a role lists others. None ticked = all sites the roles allow.</div>
         </div>
         <div class="col-md-3"><div class="fw-semibold mb-1">POS terminals</div>
           <?php foreach ($terminals as $tid => $tn): ?>
@@ -355,7 +355,7 @@ if ($a === 'new' || $a === 'edit') {
           <?php foreach ($sites as $sid => $sn): ?>
             <div class="form-check"><input class="form-check-input" type="checkbox" name="sites[]" value="<?= (int)$sid ?>" id="s<?= (int)$sid ?>" <?= in_array((int)$sid, $selSites, true) ? 'checked' : '' ?>><label class="form-check-label" for="s<?= (int)$sid ?>"><?= h($sn) ?></label></div>
           <?php endforeach; ?>
-          <div class="small text-muted mt-1">None ticked = all sites the roles allow.</div>
+          <div class="small text-muted mt-1">Ticked sites are the sites the user works at, even when a role lists others. None ticked = all sites the roles allow.</div>
         </div>
         <div class="col-md-3"><div class="fw-semibold mb-1">POS terminals</div>
           <?php foreach ($terminals as $tid => $tn): ?>

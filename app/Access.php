@@ -283,7 +283,7 @@ final class Access
 
     // --------------------------------------------------------------- sites
 
-    /** Allowed site ids, or null for all sites. */
+    /** Allowed site ids, or null for all sites: the sites ticked on the user, else the sites their roles allow. */
     public static function siteIds(?int $userId = null): ?array
     {
         $userId ??= Auth::id();
@@ -302,14 +302,16 @@ final class Access
                     $roleSites = array_merge($roleSites, array_map('intval', DB::column('SELECT site_id FROM role_sites WHERE role_id = :r', ['r' => $r['id']])));
                 }
             }
-            $set = null;
+            // v13: the sites ticked on the user are the sites the user works at, whatever the roles list (they used to
+            // be cut to the sites the roles also allow, which left a cashier ticked for a new outlet with no site at
+            // all); the roles' sites apply to a user with none ticked
             if ($userSites) {
-                $set = $userSites;
+                return array_values(array_unique($userSites));
             }
             if (!$allRoles && $roles) {
-                $set = $set === null ? array_values(array_unique($roleSites)) : array_values(array_intersect($set, $roleSites));
+                return array_values(array_unique($roleSites));
             }
-            return $set;
+            return null;
         })();
     }
 

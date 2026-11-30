@@ -149,6 +149,8 @@ What is fixed and new:
 - **DSP Sales & Collection Report**: the DSP / cashier box lists the same people in the same groups, a POS user not on the Sales Rep List included (their counter sales); a cashier still sees only their own report.
 - **Unserved Dispatch Requests**: the DSP / cashier filter lists everyone on the Sales Rep List.
 - **Inventory Site List**: the field is now named **DSP / cashier answerable (van salesman or cashier)** and the column **DSP / cashier**, so it is clear where a site's DSP is set.
+- **"There is no outlet or van site you may request stock for" for a cashier ticked for their site.** The sites ticked on a user (System Administration > User Accounts > Inventory sites the user may work at) used to be cut down to the sites the user's roles also list: the Cashier role of the demo company lists only the Naga Outlet and the Legazpi Depot, so a cashier ticked for DSP1 was left with no site at all (no Dispatch Requests, no POS Register at DSP1). Now **the sites ticked on the user decide** where they work, even when a role is limited to other sites; a role's site list applies to its users who have no site ticked. Effective Access shows the result.
+- **A site left with the Type Warehouse** (the type a new site starts with) can be requested for when it has a **DSP / cashier answerable** or a **POS terminal**. Such a site never gives stock to itself (it is left out of its own warehouse columns and the allocation refuses it). When no site can be chosen, the page now says why (the user's sites are warehouses, or the user has none) and what to set.
 
 ### Updating from v12
 

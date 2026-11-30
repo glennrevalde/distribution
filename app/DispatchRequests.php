@@ -59,11 +59,45 @@ final class DispatchRequests
         return DB::pairs("SELECT id, name FROM sites WHERE is_active = 1 AND site_type = 'warehouse' ORDER BY id");
     }
 
-    /** The sites a request can be for (every active site but the warehouses and the damaged stock), id => name */
+    /**
+     * The sites a request can be for, id => name: every active outlet, van, stockroom or other site; and, v13, a site
+     * kept as a Warehouse (the type a new site starts with) that is run by a DSP: one with a DSP / cashier answerable
+     * on the Inventory Site List, or a POS terminal. Never the damaged stock.
+     */
     public static function dspSites(bool $allowedOnly = true): array
     {
-        $out = DB::pairs("SELECT id, name FROM sites WHERE is_active = 1 AND site_type NOT IN ('warehouse', 'damaged') ORDER BY id");
+        $out = DB::pairs("SELECT s.id, s.name FROM sites s
+                           WHERE s.is_active = 1 AND s.site_type <> 'damaged'
+                             AND (s.site_type <> 'warehouse' OR s.sales_rep_id IS NOT NULL
+                                  OR EXISTS (SELECT 1 FROM pos_terminals t WHERE t.site_id = s.id AND t.is_active = 1))
+                           ORDER BY s.id");
         return $allowedOnly ? array_filter($out, fn($id) => Access::siteAllowed((int)$id), ARRAY_FILTER_USE_KEY) : $out;
+    }
+
+    /** v13: the warehouses a request of a site takes stock from: the warehouses but the site itself */
+    public static function sourcesFor(int $siteId): array
+    {
+        $wh = self::warehouses();
+        unset($wh[$siteId]);
+        return $wh;
+    }
+
+    /**
+     * v13: why a user has no site to request stock for, in a sentence for the page: their sites are all warehouses,
+     * or the damaged stock, or they have none
+     */
+    public static function whyNoSite(): string
+    {
+        $ids = Access::siteIds();
+        if ($ids === []) {
+            return 'Your user has no inventory site to work at. An administrator can tick the outlet or van you work at on your user (System Administration > User Accounts > Inventory sites the user may work at).';
+        }
+        $mine = $ids === null ? [] : DB::pairs('SELECT name, site_type FROM sites WHERE is_active = 1 AND id IN ' . DB::in('wn', $ids)[0], DB::in('wn', $ids)[1]);
+        if ($mine) {
+            return 'The sites your user works at (' . implode(', ', array_keys($mine)) . ') are kept as warehouses or damaged stock on the Inventory Site List. '
+                . 'Set the Type of the outlet to Retail store or of the van to Van store, or name its DSP / cashier answerable there.';
+        }
+        return 'There is no outlet or van on the Inventory Site List yet. Add one (Type Retail store or Van store), or name the DSP / cashier answerable of a site.';
     }
 
     /** The DSP / cashier of a site: its sales representative ['id', 'name', 'rep_type', 'user_id'] or null */
@@ -835,8 +869,8 @@ final class DispatchRequests
                         if (!$l) {
                             fail($code . ' is no longer on request ' . $reqs[$rid]['request_no'] . '. Open the allocation again.');
                         }
-                        if (!isset($wh[$sid])) {
-                            fail($code . ': stock can only be allocated from a warehouse.');
+                        if (!isset($wh[$sid]) || ($sid === (int)$reqs[$rid]['site_id'] && $q > self::EPS)) {
+                            fail($code . ': stock can only be allocated from a warehouse' . ($sid === (int)$reqs[$rid]['site_id'] ? ' other than ' . $reqs[$rid]['site_name'] . ' itself' : '') . '.');
                         }
                         $u = self::units([$iid])[$iid][$uid] ?? ['whole' => $l['crate'], 'crate' => $l['crate'], 'code' => $l['code']];
                         if (!empty($u['whole']) && abs($q - round($q)) > self::EPS) {

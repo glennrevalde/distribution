@@ -239,7 +239,7 @@ if ($a === 'edit') {
 $sites = DispatchRequests::dspSites();
 if (!$sites) {
     layout_start('DSP/Cashier Dispatch Request');
-    echo '<div class="alert alert-warning">There is no outlet or van site you may request stock for. An administrator can give you a site (System Administration &gt; Users), or add an outlet or van on the Inventory Site List.</div>';
+    echo '<div class="alert alert-warning">There is no outlet or van site you may request stock for. ' . h(DispatchRequests::whyNoSite()) . '</div>';
     layout_end();
     return;
 }
@@ -254,7 +254,7 @@ if ($a === 'new' && !is_post() && ($have = DispatchRequests::find($siteId, $date
     flash('info', $sites[$siteId] . ' already has request ' . $have['request_no'] . ' for ' . fdate($date) . '.');
     redirect(url($pageKey, ['a' => 'view', 'id' => $have['id']]));
 }
-$wh = DispatchRequests::warehouses();
+$wh = DispatchRequests::sourcesFor($siteId);   // v13: a site run by a DSP but kept as a warehouse is not its own source
 $items = DispatchRequests::items($req ? array_keys($req['lines']) : []);
 $units = DispatchRequests::units(array_keys($items));
 $stock = DispatchRequests::stock(array_keys($items), array_keys($wh));

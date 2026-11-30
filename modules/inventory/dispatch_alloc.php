@@ -206,7 +206,7 @@ layout_start('Dispatch Allocation', ['actions' => $actions, 'js' => ['js/dispatc
           <td class="num dal-c-req dal-g<?= $k % 2 ?><?= $l ? '' : ' is-none' ?>" data-r="<?= (int)$r['id'] ?>" data-q="<?= $l ? h((string)$l['qty']) : '0' ?>" data-label="<?= h($r['site_name']) ?> request"><?= $l ? h(qty($l['qty'])) : '' ?></td>
           <?php foreach ($wh as $sid => $wn): ?>
           <td class="dal-c-al dal-g<?= $k % 2 ?>" data-r="<?= (int)$r['id'] ?>" data-label="From <?= h($wn) ?>">
-            <?php if ($l): ?><input class="form-control form-control-sm text-end" name="al[<?= (int)$r['id'] ?>][<?= (int)$iid ?>][<?= (int)$uid ?>][<?= (int)$sid ?>]"
+            <?php if ($l && $sid !== (int)$r['site_id']): // v13: a site run by a DSP but kept as a warehouse does not give to itself ?><input class="form-control form-control-sm text-end" name="al[<?= (int)$r['id'] ?>][<?= (int)$iid ?>][<?= (int)$uid ?>][<?= (int)$sid ?>]"
               value="<?= h($typed[$r['id']][$iid][$uid][$sid] ?? '') ?>" inputmode="decimal" placeholder="0" data-site="<?= (int)$sid ?>" data-whole="<?= $u['whole'] ? 1 : 0 ?>"
               aria-label="<?= h($row['item']['code'] . ' ' . $ucode . ' for ' . $r['site_name'] . ' from ' . $wn) ?>"<?= $canEdit ? '' : ' readonly' ?>><?php endif; ?>
           </td>
