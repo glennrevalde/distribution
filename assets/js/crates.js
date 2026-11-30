@@ -17,6 +17,21 @@
   const F = window.AppFmt || { num: (v) => parseFloat(String(v).replace(/,/g, '')) || 0 };
   const num = F.num;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  /**
+   * v14: the container of the item is a crate, or a sack (the name of its U/M unit): the words of the window follow it.
+   * "crate" / "Crates" as words only (not inside class names such as crate-table, or ids such as crateModal).
+   */
+  const CRATE_WORD = /(^|[^\w-])(crates|crate|Crates|Crate)(?![\w-])/g;
+  function W(text, one, many) {
+    one = one || (state && state.one) || 'Crate';
+    if (/^crate$/i.test(one)) return String(text);
+    many = many || (state && state.many) || one + 's';
+    return String(text).replace(CRATE_WORD, (m, pre, w) => {
+      const word = /s$/.test(w) ? many : one;
+      return pre + (w.charAt(0) === 'C' ? word.charAt(0).toUpperCase() + word.slice(1) : word.toLowerCase());
+    });
+  }
+  const say = (msg) => alert(W(msg));
   const q2 = (v) => (Math.round((num(v) + Number.EPSILON) * 10000) / 10000);
   const fq = (v) => q2(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
   const fdate = (d) => { if (!d) return ''; const p = String(d).split('-'); return p.length === 3 ? p[1] + '/' + p[2] + '/' + p[0] : d; };
@@ -78,13 +93,15 @@
   function open(opt) {
     build();
     state = Object.assign({ list: [] }, opt);
-    modal.querySelector('[data-cw-title]').textContent = opt.title || 'Crates';
-    modal.querySelector('[data-cw-sub]').textContent = opt.sub || '';
+    state.one = opt.one || opt.container1 || 'Crate';
+    state.many = opt.many || opt.container || (state.one + 's');
+    modal.querySelector('[data-cw-title]').textContent = opt.title || W('Crates');
+    modal.querySelector('[data-cw-sub]').textContent = W(opt.sub || '');
     modal.querySelector('[data-cw-unit]').textContent = opt.base || 'kg';
     modal.classList.toggle('is-adjust', opt.dir === 'adjust');
     modal.classList.toggle('is-pack', opt.dir === 'pack');
     modal.classList.toggle('has-figure', !!opt.figure);
-    modal.querySelector('[data-cw-save]').innerHTML = '<i class="bi bi-check-lg"></i> ' + (opt.dir === 'adjust' ? 'Save adjustment' : (opt.dir === 'pack' ? 'Save ' + esc(String(opt.container || 'crates').toLowerCase()) : 'Save crates'));
+    modal.querySelector('[data-cw-save]').innerHTML = '<i class="bi bi-check-lg"></i> ' + (opt.dir === 'adjust' ? 'Save adjustment' : esc('Save ' + String(state.many).toLowerCase()));
     if (opt.dir === 'in') renderIn(parse(opt.value)); else if (opt.dir === 'adjust') renderAdjust(parse(opt.value)); else if (opt.dir === 'pack') renderPack(parse(opt.value)); else renderOut(parse(opt.value));
     // the quantity keyed in before the item (POS): the oldest crates are ticked for it
     if (opt.dir === 'out' && num(opt.need) > 0 && !parse(opt.value).length) {
@@ -109,16 +126,16 @@
 
   function renderIn(list) {
     const body = modal.querySelector('[data-cw-body]');
-    body.innerHTML = '<div class="crate-tools"><div class="crate-add"><label class="visually-hidden" for="cwAddN">Crates to add</label>'
+    body.innerHTML = W('<div class="crate-tools"><div class="crate-add"><label class="visually-hidden" for="cwAddN">Crates to add</label>'
       + '<input id="cwAddN" class="form-control form-control-sm" type="number" min="1" max="200" value="' + (list.length ? 1 : (state.defaultCount || 5)) + '">'
       + '<button type="button" class="btn btn-sm btn-outline-primary" data-cw-add><i class="bi bi-plus-lg"></i> Add crates</button></div>'
       + '<button type="button" class="btn btn-sm btn-outline-secondary" data-cw-rep title="Copy the heads and the dates of the first crate to the crates below it"><i class="bi bi-files"></i> Replicate</button>'
       + '<span class="crate-hint">Type each crate\'s weight as it comes off the scale; Enter moves to the next crate. Heads and dates typed on a crate are copied to the crates below it (not the weight); change any of them as needed.</span></div>'
       + '<div class="table-responsive"><table class="table table-sm crate-table"><thead><tr><th>Seq</th><th>Crate no.</th><th class="num">Heads</th><th class="num">Weight (' + esc(state.base || 'kg') + ')</th>'
       + '<th>Production date</th><th>Expiry date</th><th></th></tr></thead><tbody data-cw-rows></tbody>'
-      + '<tfoot><tr><th></th><th>Totals</th><th class="num" data-cw-pcs>0</th><th class="num" data-cw-kg>0.00</th><th colspan="3"></th></tr></tfoot></table></div>';
+      + '<tfoot><tr><th></th><th>Totals</th><th class="num" data-cw-pcs>0</th><th class="num" data-cw-kg>0.00</th><th colspan="3"></th></tr></tfoot></table></div>');
     const tb = body.querySelector('[data-cw-rows]');
-    tb.innerHTML = list.map(inRow).join('');
+    tb.innerHTML = W(list.map(inRow).join(''));
     // crates already saved keep their own heads and dates: typing above them does not change them
     tb.querySelectorAll('input[data-c="pcs"], input[data-c="prod"], input[data-c="exp"]').forEach((i) => { if (i.value !== '') i.dataset.own = '1'; });
     tb.querySelectorAll('tr[data-id]').forEach((tr) => { if (tr.dataset.id) { const n = tr.querySelector('input[data-c="no"]'); if (n) n.dataset.own = '1'; } });
@@ -140,7 +157,7 @@
     const tpl = last ? { pcs: last.querySelector('[data-c="pcs"]').value, prod: last.querySelector('[data-c="prod"]').value, exp: last.querySelector('[data-c="exp"]').value } : { prod: state.today || '' };
     for (let k = 0; k < n; k++) {
       const i = tb.querySelectorAll('tr').length;
-      tb.insertAdjacentHTML('beforeend', inRow({ no: nextNo(), pcs: tpl.pcs || '', prod: tpl.prod || '', exp: tpl.exp || '' }, i));
+      tb.insertAdjacentHTML('beforeend', W(inRow({ no: nextNo(), pcs: tpl.pcs || '', prod: tpl.prod || '', exp: tpl.exp || '' }, i)));
       const tr = tb.lastElementChild;
       tr.classList.add('row-new');
       setTimeout(() => tr.classList.remove('row-new'), 1200);
@@ -232,7 +249,7 @@
       });
       html += '</tbody><tfoot><tr><th></th><th>Totals</th><th></th><th class="num crate-left" data-label="Left" data-cw-left></th>' + (fig ? '<th></th>' : '') + '<th colspan="2"></th><th class="num crate-tk" data-label="Taken" data-cw-kg>0.00</th></tr></tfoot></table></div>';
     }
-    body.innerHTML = html;
+    body.innerHTML = W(html);
     body.querySelectorAll('[data-cw-dfig]').forEach((i) => { if (i.value !== '') dispatchFig(i); });
   }
 
@@ -252,7 +269,7 @@
     if (conv) conv.textContent = '= ' + fq(q) + ' ' + base;
     el.classList.toggle('is-invalid', !ok);
     el.classList.toggle('is-valid', ok);
-    el.title = ok ? '' : 'Crate ' + tr.dataset.no + ' holds ' + fq(left) + ' ' + base + '. A crate goes whole: weigh it again, or adjust the crate first.';
+    el.title = ok ? '' : W('Crate ' + tr.dataset.no + ' holds ' + fq(left) + ' ' + base + '. A crate goes whole: weigh it again, or adjust the crate first.');
     tick.checked = true; tr.classList.add('is-picked'); take.value = q2(left);
   }
 
@@ -279,7 +296,7 @@
       if (show) { n++; if (!first || (exact && !first.classList.contains('is-exact'))) first = tr; }
     });
     const cnt = modal.querySelector('[data-cw-figcount]');
-    if (cnt) cnt.textContent = g === '' ? '' : (n ? n + (n === 1 ? ' crate' : ' crates') : 'none');
+    if (cnt) cnt.textContent = g === '' ? '' : (n ? W(n + (n === 1 ? ' crate' : ' crates')) : 'none');
     return first;
   }
 
@@ -368,9 +385,9 @@
     html += '<div class="table-responsive"><table class="table table-sm crate-table crate-pack"><thead><tr><th>Seq</th><th>' + esc(state.container1 || 'Crate') + ' no.</th><th class="num">Heads</th><th class="num">Dispatch</th><th class="num">Weight (' + base + ')</th><th></th></tr></thead><tbody data-cw-rows></tbody>'
       + '<tfoot><tr><th></th><th>Totals</th><th class="num" data-cw-pcs>0</th><th></th><th class="num" data-cw-kg>0.00</th><th></th></tr>'
       + '<tr class="pack-left"><th colspan="4">Left loose in the group after</th><th class="num" data-cw-after></th><th></th></tr></tfoot></table></div>';
-    body.innerHTML = html;
+    body.innerHTML = W(html);
     const tb = body.querySelector('[data-cw-rows]');
-    tb.innerHTML = list.map((c, i) => packRow(Object.assign({ own: 1 }, c), i)).join('');
+    tb.innerHTML = W(list.map((c, i) => packRow(Object.assign({ own: 1 }, c), i)).join(''));
     if (!list.length) addPack(state.defaultCount || 5);
   }
 
@@ -381,7 +398,7 @@
     const pcs = last ? last.querySelector('[data-c="pcs"]').value : '';
     for (let k = 0; k < n; k++) {
       const i = tb.querySelectorAll('tr').length;
-      tb.insertAdjacentHTML('beforeend', packRow({ no: nextNo(), pcs: pcs }, i));
+      tb.insertAdjacentHTML('beforeend', W(packRow({ no: nextNo(), pcs: pcs }, i)));
       const tr = tb.lastElementChild;
       tr.classList.add('row-new');
       setTimeout(() => tr.classList.remove('row-new'), 1200);
@@ -455,7 +472,7 @@
     html += adjRow({ id: 'loose', qty: state.loose || 0 }, set.loose, true);
     html += '</tbody><tfoot><tr><th colspan="4">Totals</th><th class="num" data-cw-left></th><th class="num" data-cw-newt></th><th class="num" data-cw-kg>0.00</th></tr></tfoot></table></div>';
     if (!crates.length) html += '<div class="crate-empty mt-2">No open crate of this item at this site: only its loose stock can be adjusted here.</div>';
-    body.innerHTML = html;
+    body.innerHTML = W(html);
     checkAdj();
   }
 
@@ -528,7 +545,7 @@
       t.textContent = sign(q2(d));
       if (old !== t.textContent) { t.classList.remove('tick'); void t.offsetWidth; t.classList.add('tick'); }
       const loose = list.some((c) => c.id === 'loose');
-      modal.querySelector('[data-cw-count]').textContent = n + (n === 1 ? ' crate' : ' crates') + (loose ? ' + loose' : '') + ' changed';
+      modal.querySelector('[data-cw-count]').textContent = W(n + (n === 1 ? ' crate' : ' crates') + (loose ? ' + loose' : '') + ' changed');
       return;
     }
     let kg = 0, pcs = 0, n = 0;
@@ -550,8 +567,8 @@
     const old = t.textContent;
     t.textContent = fq(kg);
     if (old !== t.textContent) { t.classList.remove('tick'); void t.offsetWidth; t.classList.add('tick'); }
-    const one = state.dir === 'pack' ? String(state.container1 || 'crate').toLowerCase() : 'crate';
-    const many = state.dir === 'pack' ? String(state.container || 'crates').toLowerCase() : 'crates';
+    const one = String(state.one || 'crate').toLowerCase();
+    const many = String(state.many || 'crates').toLowerCase();
     modal.querySelector('[data-cw-count]').textContent = n + ' ' + (n === 1 ? one : many);
   }
 
@@ -697,9 +714,9 @@
   }
 
   function save() {
-    if (state.dir === 'adjust' && checkAdj()) { alert('A weight is below 0, or above what its crate came in with. Correct the boxes marked in red.'); return; }
+    if (state.dir === 'adjust' && checkAdj()) { say('A weight is below 0, or above what its crate came in with. Correct the boxes marked in red.'); return; }
     if (state.dir === 'out' && modal.querySelector('[data-cw-dfig].is-invalid')) {
-      alert('A dispatch figure is not the weight of its crate (marked in red). A crate goes whole: correct the figure, or untick the crate.');
+      say('A dispatch figure is not the weight of its crate (marked in red). A crate goes whole: correct the figure, or untick the crate.');
       return;
     }
     if (state.dir === 'pack') {
@@ -726,11 +743,11 @@
     if (state.dir === 'in') {
       const seen = {};
       for (const c of list) {
-        if (!(c.qty > 0)) { alert('Type the weight of crate ' + (c.no || '') + '.'); return; }
+        if (!(c.qty > 0)) { say('Type the weight of crate ' + (c.no || '') + '.'); return; }
         const k = String(c.no).toLowerCase();
-        if (k && seen[k]) { alert('Crate number ' + c.no + ' is typed twice.'); return; }
+        if (k && seen[k]) { say('Crate number ' + c.no + ' is typed twice.'); return; }
         seen[k] = 1;
-        if (c.prod && c.exp && c.exp < c.prod) { alert('The expiry date of crate ' + c.no + ' is before its production date.'); return; }
+        if (c.prod && c.exp && c.exp < c.prod) { say('The expiry date of crate ' + c.no + ' is before its production date.'); return; }
       }
     }
     const total = q2(list.reduce((a, c) => a + num(c.qty), 0));
@@ -768,13 +785,15 @@
       const list = parse(hid.value);
       const crateUnit = unitIsCrate(tr);
       const lbl = btn.querySelector('[data-crate-label]');
+      // v14: "Crates" or "Sacks", as the item's container unit is named
+      const one = (it && it.crate && it.crate.one) || 'Crate', many = (it && it.crate && it.crate.many) || 'Crates';
       if (list.length) {
         const kg = list.reduce((a, c) => a + num(c.qty), 0);
-        lbl.textContent = list.length + (list.length === 1 ? ' crate' : ' crates');
-        btn.title = list.length + (list.length === 1 ? ' crate, ' : ' crates, ') + fq(kg) + ' ' + ((it && it.crate && it.crate.base) || 'kg') + '. Press to change.';
+        lbl.textContent = list.length + ' ' + (list.length === 1 ? one : many).toLowerCase();
+        btn.title = list.length + ' ' + (list.length === 1 ? one : many).toLowerCase() + ', ' + fq(kg) + ' ' + ((it && it.crate && it.crate.base) || 'kg') + '. Press to change.';
         btn.classList.add('has-crates');
       } else {
-        lbl.textContent = 'Crates';
+        lbl.textContent = many;
         btn.classList.remove('has-crates');
       }
       btn.classList.toggle('needs-crates', can && crateUnit && !list.length);
@@ -782,7 +801,7 @@
         const lock = can && (crateUnit || list.length > 0);
         qtyF.readOnly = lock;
         qtyF.classList.toggle('qty-from-crates', lock);
-        if (lock) qtyF.title = 'The total of the crates: press Crates to change it';
+        if (lock) qtyF.title = 'The total of the ' + many.toLowerCase() + ': press ' + many + ' to change it';
         else qtyF.removeAttribute('title');
       }
     }
@@ -809,8 +828,9 @@
         paint(tr);
       };
       const title = (it.code ? it.code + ' ' : '') + (it.name || '');
+      const one = it.crate.one || 'Crate', many = it.crate.many || 'Crates';
       if (dir === 'in') {
-        open({ dir: 'in', title, sub: 'Crates received, one row per crate. Weights in ' + base + '.', base, value: hid.value, next: table.dataset.crateNext || '1',
+        open({ dir: 'in', title, one, many, sub: 'Crates received, one row per crate. Weights in ' + base + '.', base, value: hid.value, next: table.dataset.crateNext || '1',
           defaultCount: 5,
           today: (form && form.querySelector('[name="txn_date"]') || {}).value || '', onSave: done });
         return;
@@ -820,9 +840,9 @@
         + (table.dataset.cratesTxn ? '&txn=' + table.dataset.cratesTxn : '');
       fetch(url, { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
         if (d.error) { alert(d.error); return; }
-        open({ dir: 'out', title, sub: (crateUnit ? 'Choose the crates sold' : 'Choose the crate the ' + base + ' come from') + (d.site ? ' at ' + d.site : '') + '.',
+        open({ dir: 'out', title, one, many, sub: (crateUnit ? 'Choose the crates sold' : 'Choose the crate the ' + base + ' come from') + (d.site ? ' at ' + d.site : '') + '.',
           base, whole: crateUnit, crates: d.crates || [], loose: d.loose, value: hid.value, onSave: done });
-      }).catch(() => alert('The open crates could not be loaded. Check the connection and try again.'));
+      }).catch(() => alert(W('The open crates could not be loaded. Check the connection and try again.', one, many)));
     }
 
     table.addEventListener('click', (e) => {

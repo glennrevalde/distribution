@@ -80,7 +80,7 @@ foreach ($items as $it) {
 }
 $unitsByItem = [];
 foreach (Uom::unitsByItem(array_map(fn($i) => (int)$i['id'], $items)) as $iid => $list) {
-    $unitsByItem[$iid] = array_map(fn($u) => ['id' => $u['id'], 'code' => $u['code'] . ($u['v'] ? ' (crates)' : ''), 'v' => $u['v'], 'base' => $u['base']], $list);
+    $unitsByItem[$iid] = array_map(fn($u) => ['id' => $u['id'], 'code' => $u['code'] . ($u['v'] ? ' (' . strtolower(Crates::word((int)$iid, true)) . ')' : ''), 'v' => $u['v'], 'base' => $u['base']], $list);
 }
 $rows = $vendor ? Allocations::supplierItems((int)$vendor['id'], false) : [];
 if (is_post()) {

@@ -249,7 +249,7 @@ layout_start($edit ? 'Edit Inventory Transfer ' . $edit['txn_no'] : 'Transfer In
 </div></div>
 <div class="card card-body mb-3">
   <div class="table-responsive"><table class="table table-sm tr-table<?= $crateOn ? ' tr-has-crates' : '' ?>" id="trTable"<?= $lotTracked ? ' data-lots-url="' . h(url('api.lots')) . '" data-items="' . h($lotItemsJson) . '"' . ($edit ? ' data-lots-txn="' . (int)$edit['id'] . '"' : '') : '' ?>>
-    <thead><tr><th>Item</th><th class="num">On hand at source</th><?= $lotTracked ? '<th class="tr-lotsum-h">Production / expiry date</th>' : '' ?><th class="num">Qty to move</th><?= $crateOn ? '<th>Crates</th>' : '' ?><th></th></tr></thead><tbody>
+    <thead><tr><th>Item</th><th class="num">On hand at source</th><?= $lotTracked ? '<th class="tr-lotsum-h">Production / expiry date</th>' : '' ?><th class="num">Qty to move</th><?= $crateOn ? '<th>' . h(Crates::kindsLabel()) . '</th>' : '' ?><th></th></tr></thead><tbody>
   <?php foreach ($rows as $i => $r): $iid = (int)($r['item_id'] ?? 0); $dated = $iid && isset($lotTracked[$iid]);
       $sum = $dated ? array_sum(array_map('to_num', (array)($r['lots'] ?? []))) : 0.0; ?>
     <tr class="tr-main<?= $dated ? ' has-lots' : '' ?>"><td><?php if (!empty($r['id'])): ?><input type="hidden" name="rows[<?= $i ?>][id]" value="<?= (int)$r['id'] ?>"><?php endif; ?><select class="form-select form-select-sm tr-item" data-f="item_id" name="rows[<?= $i ?>][item_id]" aria-label="Item"><?= options($items, $r['item_id'], '') ?></select></td>
@@ -293,6 +293,8 @@ layout_start($edit ? 'Edit Inventory Transfer ' . $edit['txn_no'] : 'Transfer In
 
   // v4: every quantity with its unit; what it is made of (crates and loose kilos, boxes of 20) in a tooltip
   const units = <?= json_encode((object)$units) ?>;
+  // v14: what each item's container is called (Crate / Crates, Sack / Sacks)
+  const crateWords = <?= json_encode((object)array_map(fn($c) => ['one' => $c['one'] ?? 'Crate', 'many' => $c['many'] ?? 'Crates'], $crateItems)) ?>;
   // qtytip.js loads at the end of the page, after this script: look it up when it is needed
   const T0 = { set() {}, figure(el, q, u) { el.textContent = q + ' ' + u; }, units() { return []; }, fig: (v) => String(v) };
   const T = { set: (...a) => (window.QtyTip || T0).set(...a), figure: (...a) => (window.QtyTip || T0).figure(...a), units: (...a) => (window.QtyTip || T0).units(...a), fig: (...a) => (window.QtyTip || T0).fig(...a) };
@@ -317,7 +319,8 @@ layout_start($edit ? 'Edit Inventory Transfer ' . $edit['txn_no'] : 'Transfer In
     const base = info ? info.base : '';
     let lines, title = '';
     if (list.length) {
-      title = 'In ' + list.length + (list.length === 1 ? ' crate' : ' crates');
+      const cw = crateWords[(tr.querySelector('.tr-item') || {}).value] || {};
+      title = 'In ' + list.length + ' ' + String(list.length === 1 ? (cw.one || 'crate') : (cw.many || 'crates')).toLowerCase();
       lines = list.slice(0, 12).map((c) => (c.no || '#') + ': ' + T.fig(c.qty, base) + ' ' + base);
       if (list.length > 12) lines.push('and ' + (list.length - 12) + ' more');
     } else {
@@ -427,7 +430,9 @@ layout_start($edit ? 'Edit Inventory Transfer ' . $edit['txn_no'] : 'Transfer In
     const list = parseC(hid.value), q = tr.querySelector('.tr-qty');
     const lbl = btn.querySelector('[data-crate-label]');
     btn.classList.toggle('has-crates', list.length > 0);
-    lbl.textContent = list.length ? list.length + (list.length === 1 ? ' crate' : ' crates') : 'Crates';
+    // v14: "Crates" or "Sacks", as the item's container unit is named
+    const one = (it && it.one) || 'Crate', many = (it && it.many) || 'Crates';
+    lbl.textContent = list.length ? list.length + ' ' + (list.length === 1 ? one : many).toLowerCase() : many;
     if (list.length) {
       const kg = list.reduce((a, c) => a + num(c.qty), 0);
       q.value = String(r4(kg)); q.readOnly = true; q.classList.add('qty-from-crates'); q.title = 'The total of the crates: press Crates to change it';
@@ -444,7 +449,7 @@ layout_start($edit ? 'Edit Inventory Transfer ' . $edit['txn_no'] : 'Transfer In
     const opt = sel.options[sel.selectedIndex];
     fetch(cratesUrl + '&item_id=' + encodeURIComponent(sel.value) + '&site_id=' + encodeURIComponent(fromSite.value), { credentials: 'same-origin' }).then((r) => r.json()).then((d) => {
       if (d.error) { alert(d.error); return; }
-      window.CrateWindow.open({ dir: 'out', whole: true, title: opt ? opt.textContent : 'Crates', base: d.base || it.base || 'kg', crates: d.crates || [], loose: d.loose, value: hid.value,
+      window.CrateWindow.open({ dir: 'out', whole: true, title: opt ? opt.textContent : 'Crates', base: d.base || it.base || 'kg', crates: d.crates || [], loose: d.loose, value: hid.value, one: d.container1, many: d.container,
         sub: 'Choose the crates moved from ' + (d.site || 'the source site') + ', or type a crate\'s weight in Find figure. Each crate goes whole, with its number and dates.',
         onSave: (list) => { hid.value = list.length ? JSON.stringify(list) : ''; paintC(tr); } });
     }).catch(() => alert('The open crates could not be loaded. Check the connection and try again.'));

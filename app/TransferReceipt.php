@@ -62,6 +62,7 @@ final class TransferReceipt
         $rows = [];
         $units = [];        // unit => total, in the order they first appear
         $crateCount = 0;
+        $boxes = [];        // v14: the count of each kind of container: ['Crate' => 9, 'Sack' => 2]
         $sites = [];        // v8: the sites the stock left, in the order of the lines
         foreach ($lines as $l) {
             $base = Crates::baseUnit((int)$l['item_id']);
@@ -70,12 +71,14 @@ final class TransferReceipt
             $sites[$sid] = true;
             $at = ['site_id' => $sid, 'site_code' => (string)($siteCode[$sid] ?? ''), 'site' => (string)($siteName[$sid] ?? '')];
             $inCrates = 0.0;
+            $word = Crates::word((int)$l['item_id']);
             foreach ($crates[(int)$l['id']] ?? [] as $c) {
                 $w = max(0.0, round((float)$c['w'], 4));
-                $rows[] = ['crate' => (string)$c['crate_no'], 'code' => $code, 'qty' => $w, 'unit' => $base] + $at;
+                $rows[] = ['crate' => (string)$c['crate_no'], 'word' => $word, 'code' => $code, 'qty' => $w, 'unit' => $base] + $at;
                 $units[$base] = ($units[$base] ?? 0.0) + $w;
                 $inCrates += $w;
                 $crateCount++;
+                $boxes[$word] = ($boxes[$word] ?? 0) + 1;
             }
             // what the line moved without a crate: in the unit it was entered in, or in the base unit
             $rest = round((float)$l['qty'] - $inCrates, 4);
@@ -92,7 +95,7 @@ final class TransferReceipt
             if (abs($q) <= 0.00005) {
                 continue;
             }
-            $rows[] = ['crate' => '', 'code' => $code, 'qty' => $q, 'unit' => $u] + $at;
+            $rows[] = ['crate' => '', 'word' => '', 'code' => $code, 'qty' => $q, 'unit' => $u] + $at;
             $units[$u] = ($units[$u] ?? 0.0) + $q;
         }
         $many = count($sites) > 1;
@@ -108,12 +111,13 @@ final class TransferReceipt
             $k = $group === 'site' ? 's' . $r['site_id'] : 'i' . $r['code'];
             if (!isset($groups[$k])) {
                 $groups[$k] = $group === 'site'
-                    ? ['key' => $k, 'title' => $r['site'], 'label' => $r['site_code'] !== '' ? $r['site_code'] : $r['site'], 'site_id' => $r['site_id'], 'site_code' => $r['site_code'], 'rows' => [], 'crates' => 0, 'units' => []]
-                    : ['key' => $k, 'title' => $r['code'], 'label' => $r['code'], 'site_id' => null, 'site_code' => '', 'rows' => [], 'crates' => 0, 'units' => []];
+                    ? ['key' => $k, 'title' => $r['site'], 'label' => $r['site_code'] !== '' ? $r['site_code'] : $r['site'], 'site_id' => $r['site_id'], 'site_code' => $r['site_code'], 'rows' => [], 'crates' => 0, 'boxes' => [], 'units' => []]
+                    : ['key' => $k, 'title' => $r['code'], 'label' => $r['code'], 'site_id' => null, 'site_code' => '', 'rows' => [], 'crates' => 0, 'boxes' => [], 'units' => []];
             }
             $groups[$k]['rows'][] = $r + ['_n' => $n];
             if ($r['crate'] !== '') {
                 $groups[$k]['crates']++;
+                $groups[$k]['boxes'][$r['word']] = ($groups[$k]['boxes'][$r['word']] ?? 0) + 1;
             }
             $groups[$k]['units'][$r['unit']] = ($groups[$k]['units'][$r['unit']] ?? 0.0) + $r['qty'];
         }
@@ -166,17 +170,41 @@ final class TransferReceipt
         return [
             'company' => (string)$s['company_name'], 'address' => (string)$s['company_address'], 'title' => $dispatch ? 'INVENTORY DISPATCH' : 'INVENTORY TRANSFER',
             'txn_no' => (string)$t['txn_no'], 'voided' => (int)$t['is_voided'] === 1, 'info' => $info, 'rows' => $flat,
-            'crates' => $crateCount, 'units' => $units, 'lines' => count($lines),
+            'crates' => $crateCount, 'boxes' => $boxes, 'units' => $units, 'lines' => count($lines),
+            'nohead' => self::noHead($boxes),
             'group' => $group, 'groups' => $groups, 'many' => $many, 'subtotals' => count($groups) > 1,
             'signs' => [[$dispatch ? 'Dispatched by:' : 'Transferred by:', $by], ['Received by:', $recv]],
             'printed' => 'Printed ' . date('m/d/Y h:i A') . ' by ' . (string)(Auth::user()['full_name'] ?? ''),
         ];
     }
 
-    /** "3 crates" */
-    public static function crateText(int $n): string
+    /** "3 crates" ("1 sack" with the word Sack) */
+    public static function crateText(int $n, string $word = 'Crate'): string
     {
-        return $n . ($n === 1 ? ' crate' : ' crates');
+        return $n . ' ' . strtolower($n === 1 ? $word : Crates::containerPlural($word));
+    }
+
+    /** v14: the count of each kind of container, one text each: ["9 crates", "2 sacks"] */
+    public static function boxTexts(array $part): array
+    {
+        $boxes = $part['boxes'] ?? [];
+        if (!$boxes && ($part['crates'] ?? 0) > 0) {
+            $boxes = ['Crate' => (int)$part['crates']];
+        }
+        $out = [];
+        foreach ($boxes as $word => $n) {
+            if ($n > 0) {
+                $out[] = self::crateText((int)$n, (string)$word);
+            }
+        }
+        return $out;
+    }
+
+    /** v14: the heading of the number column: Crate#, Sack#, or No# when the slip has both */
+    public static function noHead(array $boxes): string
+    {
+        $words = array_keys(array_filter($boxes));
+        return count($words) === 1 ? $words[0] . '#' : (count($words) > 1 ? 'No#' : 'Crate#');
     }
 
     /** v8: the item code column of a row: the item code, and the site's code when a dispatch came from many sites (by item code) */
@@ -191,10 +219,7 @@ final class TransferReceipt
      */
     public static function subLines(array $g): array
     {
-        $right = [];
-        if ($g['crates'] > 0) {
-            $right[] = self::crateText((int)$g['crates']);
-        }
+        $right = self::boxTexts($g);
         foreach ($g['units'] as $u => $q) {
             $right[] = self::qtyText((float)$q, (string)$u);
         }
@@ -230,7 +255,7 @@ final class TransferReceipt
         }
         [$cw, $qw, $kw] = self::widths($m, $w);
         $o[] = ['op' => 'rule'];
-        $o[] = ['op' => 'row', 'cells' => [['t' => 'Crate#', 'w' => $cw, 'b' => 1], ['t' => 'Item Code', 'w' => $kw, 'b' => 1], ['t' => 'Qty/Unit', 'w' => $qw, 'a' => 'r', 'b' => 1]]];
+        $o[] = ['op' => 'row', 'cells' => [['t' => $m['nohead'] ?? 'Crate#', 'w' => $cw, 'b' => 1], ['t' => 'Item Code', 'w' => $kw, 'b' => 1], ['t' => 'Qty/Unit', 'w' => $qw, 'a' => 'r', 'b' => 1]]];
         $o[] = ['op' => 'rule'];
         foreach ($m['groups'] as $gi => $g) {
             if ($m['group'] === 'site') {
@@ -308,10 +333,7 @@ final class TransferReceipt
     /** "3 crates", then the total of each unit: "38.45kg", "10pack" */
     public static function totalLines(array $m): array
     {
-        $out = [];
-        if ($m['crates'] > 0) {
-            $out[] = self::crateText((int)$m['crates']);
-        }
+        $out = self::boxTexts($m);
         foreach ($m['units'] as $u => $q) {
             $out[] = self::qtyText((float)$q, (string)$u);
         }
@@ -385,13 +407,13 @@ final class TransferReceipt
             }
             $rule();
             // the columns: crate number, item code, quantity and unit
-            $cw = max($probe->textWidth('Crate#', 7, true) + 6, 0.0);
+            $cw = max($probe->textWidth($m['nohead'] ?? 'Crate#', 7, true) + 6, 0.0);
             foreach ($m['rows'] as $r) {
                 $cw = max($cw, $probe->textWidth($r['crate'], 9, true) + 6);
             }
             $cw = min($cw, $inner * 0.34);
             $qx = $pw - $pad;
-            $put($pad, 'Crate#', 7, true, 'L');
+            $put($pad, $m['nohead'] ?? 'Crate#', 7, true, 'L');
             $put($pad + $cw, 'Item Code', 7, true, 'L');
             $put($qx, 'Qty/Unit', 7, true, 'R');
             $y += 4;
@@ -519,7 +541,7 @@ final class TransferReceipt
             <?php foreach ($m['info'] as [$k, $v]): ?><div<?= $k === 'No' ? ' class="is-no"' : '' ?>><dt><?= h($k) ?></dt><dd><?= h($v) ?></dd></div><?php endforeach; ?>
           </dl>
           <table class="tr-slip-table">
-            <thead><tr><th>Crate#</th><th>Item Code</th><th class="num">Qty/Unit</th></tr></thead>
+            <thead><tr><th><?= h($m['nohead'] ?? 'Crate#') ?></th><th>Item Code</th><th class="num">Qty/Unit</th></tr></thead>
             <?php foreach ($m['groups'] as $g): ?>
             <tbody class="tr-slip-grp">
               <?php if ($m['group'] === 'site'): ?><tr class="tr-slip-grp-head"><td colspan="3"><?= SiteMark::html((int)$g['site_id']) ?><strong><?= h($g['site_code']) ?></strong> <?= h($g['title']) ?></td></tr><?php endif; ?>

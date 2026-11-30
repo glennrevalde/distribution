@@ -46,14 +46,14 @@ handle_post(function () use ($pageKey) {
     $lines = [];
     foreach ($byItem as $itemId => $b) {
         $unit = Crates::crateUnit($itemId);
-        $lines[] = ['line_kind' => 'item', 'item_id' => $itemId, 'qty' => round($b['qty'], 4), 'description' => $b['name'] . ' (' . $b['n'] . ' crate' . ($b['n'] === 1 ? '' : 's') . ')',
+        $lines[] = ['line_kind' => 'item', 'item_id' => $itemId, 'qty' => round($b['qty'], 4), 'description' => $b['name'] . ' (' . $b['n'] . ' ' . strtolower(Crates::word($itemId, $b['n'] !== 1)) . ')',
             'site_id' => $from, 'uom_id' => $unit['id'] ?? null, 'unit' => $unit['code'] ?? null, 'uom_qty' => $b['n'], 'uom_factor' => $b['n'] ? round($b['qty'] / $b['n'], 6) : 1,
             '_crates' => ['dir' => 'move', 'rows' => $b['crates']]];
     }
     $id = Txn::save('inventory_transfer', ['txn_date' => $date, 'site_id' => $from, 'site2_id' => $to, 'status' => 'open',
         'memo' => mb_substr(trim((string)p('memo')) ?: 'Crates moved', 0, 255)], $lines, null, ['reason' => 'Crates moved to another site']);
     $t = Txn::load($id);
-    flash('success', count($crates) . ' crate' . (count($crates) === 1 ? '' : 's') . ' moved on ' . Txn::ref($t) . '.');
+    flash('success', ucfirst(Crates::countText(array_column($crates, 'id'))) . ' moved on ' . Txn::ref($t) . '.');
     redirect(url($pageKey, ['site_id' => $from]));
 });
 

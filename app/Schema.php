@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 final class Schema
 {
-    private const FLAG = 'schema_ok_2027_06_14';
+    private const FLAG = 'schema_ok_2027_06_28';
 
     /**
      * file => one cheap probe.
@@ -167,6 +167,9 @@ final class Schema
             ['SELECT (SELECT COUNT(*) FROM dispatch_request_txns WHERE 1 = 0) + (SELECT COUNT(*) FROM dispatch_allocations WHERE 1 = 0)
                    + (SELECT COUNT(*) FROM sequences WHERE seq_key = \'dispatch_request\')
                    + (SELECT COUNT(*) FROM pages WHERE page_key IN (\'inv.dispatch_requests\', \'inv.dispatch_alloc\', \'rpt.dispatch_unserved\', \'rpt.dsp_sales_collection\'))', 5],
+        // distribution v14: the ready-made U/M set Kilos and sacks (data only: the set, its units and a marker setting)
+        'database/migrations/2027_06_28_kilos_and_sacks.sql' =>
+            ['SELECT COUNT(*) FROM settings WHERE setting_key = \'uom_kilos_sacks\'', 1],
     ];
 
     private static ?array $pending = null;

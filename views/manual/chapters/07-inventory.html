@@ -837,7 +837,8 @@
 <p><strong>Where to find it:</strong> Inventory &gt; U/M Set List. The <strong>Manage U/M sets</strong> link on the item form also opens it.</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/inv_uom__main.jpg" title="Click to enlarge"><img src="assets/manual/img/inv_uom__main.jpg" alt="The U/M Set List with five sets and the New U/M set form" width="1094" height="578" loading="lazy" decoding="async"></a><figcaption>The U/M Set List with five sets and the New U/M set form</figcaption></figure>
 <p>The note at the top explains the rule: a document line can be entered in any unit of the item's set; the quantity is multiplied by the number of base units the unit contains and the price divided by it, so a case of 12 at ₱1,200.00 is stored as 12 pieces at ₱100.00 each. Stock, costs and reports are always kept in the base unit.</p>
-<p>The list shows each <strong>Set</strong>, its <strong>Kind</strong>, <strong>Base unit</strong>, <strong>Units</strong> and the number of <strong>Items</strong> using it, with an <strong>Edit</strong> link. Inactive sets are marked <strong>inactive</strong>.</p>
+<p>The list shows each <strong>Set</strong>, its <strong>Kind</strong>, <strong>Base unit</strong>, <strong>Units</strong> and the number of <strong>Items</strong> using it, with an <strong>Edit</strong> link. Inactive sets are marked <strong>(inactive)</strong>. A unit whose weight varies is listed with <em>(varies)</em> after its code, for example <em>CRT (varies)</em>.</p>
+<p>Two sets come ready for goods whose weight differs from one container to the next: <strong>Kilos and crates</strong> (kg, and <code>CRT</code>, a crate) and <strong>Kilos and sacks</strong> (kg, and <code>SCK</code>, a sack). Give an item one of them and it is received, counted, moved and sold container by container, each one with its own number, weight and dates. A sack works exactly as a crate does; the screens simply call it a sack (see <a href="#s-crate-unit">The crate unit of measure</a> in the Distribution chapter).</p>
 <figure class="man-fig"><a class="man-zoom" href="assets/manual/img/inv_uom__edit.jpg" title="Click to enlarge"><img src="assets/manual/img/inv_uom__edit.jpg" alt="Editing the set Length (m): base unit m, with cm = 0.01 m and roll = 100 m" width="1094" height="621" loading="lazy" decoding="async"></a><figcaption>Editing the set Length (m): base unit m, with cm = 0.01 m and roll = 100 m</figcaption></figure>
 <h4 id="s-fields_1">Fields<a class="man-hash" href="#s-fields_1" aria-label="Link to this section"><i class="bi bi-link-45deg"></i></a></h4>
 <div class="table-responsive man-table"><table class="table table-sm">
@@ -883,6 +884,10 @@
 <tr>
 <td><strong>Unit purchases start in</strong></td>
 <td>The unit code purchase lines start in. Blank means the base unit.</td>
+</tr>
+<tr>
+<td><strong>Varies (crate / sack)</strong></td>
+<td>Tick it for a container whose weight differs each time, such as a crate or a sack. The <strong>= how many</strong> box is switched off: each one holds what it weighed when it was received. A set can have one such unit. Its name decides what the screens call it: a unit named <em>Sack …</em> (or with the code <code>SCK</code>) reads as sacks, any other as crates.</td>
 </tr>
 </tbody>
 </table></div>

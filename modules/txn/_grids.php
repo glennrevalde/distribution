@@ -206,9 +206,11 @@ function item_grid(array $lines, array $opt): string
             $cval = array_key_exists('crates', $l) && is_string($l['crates']) ? $l['crates']
                 : (!empty($l['id']) && isset($crateRows[(int)$l['id']]) ? Crates::formValue($crateRows[(int)$l['id']], $crateMode) : '');
             $isCrateItem = isset($crateItems[(int)($l['item_id'] ?? 0)]);
+            // v14: the button names the item's container (Crates, Sacks)
+            $cwN = $isCrateItem ? (string)($crateItems[(int)$l['item_id']]['many'] ?? 'Crates') : 'Crates';
             $html .= '<td class="col-crate"><input type="hidden" data-f="crates" name="' . $n('crates') . '" value="' . h($cval) . '">'
-                . '<button type="button" class="btn btn-sm crate-btn" data-crate-open' . ($isCrateItem ? '' : ' disabled') . ' title="' . ($crateMode === 'in' ? 'Type the crates received' : 'Choose the crates sold') . '">'
-                . '<i class="bi bi-boxes"></i><span data-crate-label>Crates</span></button></td>';
+                . '<button type="button" class="btn btn-sm crate-btn" data-crate-open' . ($isCrateItem ? '' : ' disabled') . ' title="' . ($crateMode === 'in' ? 'Type the ' . strtolower($cwN) . ' received' : 'Choose the ' . strtolower($cwN) . ' sold') . '">'
+                . '<i class="bi bi-boxes"></i><span data-crate-label>' . h($cwN) . '</span></button></td>';
         }
         if (!empty($opt['show_site'])) {
             $html .= '<td class="col-num"><select class="form-select form-select-sm" name="' . $n('site_id') . '">' . options($sites, $l['site_id'] ?? '', 'Default') . '</select></td>';
@@ -233,7 +235,7 @@ function item_grid(array $lines, array $opt): string
         . (!empty($opt['show_disc']) ? '<th class="num">Discount</th>' : '') . '<th class="num">Amount</th><th>Tax</th>'
         . ($lotMode === 'in' ? '<th class="col-lot">Production date</th><th class="col-lot">Expiry date</th>' : '')
         . ($lotMode === 'out' ? '<th class="col-lotpick">Production / expiry date</th>' : '')
-        . ($crateMode !== '' ? '<th class="col-crate">Crates</th>' : '')
+        . ($crateMode !== '' ? '<th class="col-crate">' . h(Crates::kindsLabel()) . '</th>' : '')
         . (!empty($opt['show_site']) ? '<th>Site</th>' : '')
         . (!empty($opt['show_job']) ? '<th>Customer:Job</th><th>Billable</th>' : '')
         . (!empty($opt['show_fulfilled']) ? '<th class="num">' . h($opt['show_fulfilled']) . '</th>' : '')

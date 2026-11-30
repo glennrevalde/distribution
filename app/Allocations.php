@@ -76,7 +76,7 @@ final class Allocations
     {
         $out = [];
         foreach (Uom::unitsForItem($itemId) as $u) {
-            $out[(int)$u['id']] = $u['code'] . ((int)($u['is_variable'] ?? 0) === 1 ? ' (crates)' : '');
+            $out[(int)$u['id']] = $u['code'] . ((int)($u['is_variable'] ?? 0) === 1 ? ' (' . strtolower(Crates::word($itemId, true)) . ')' : '');
         }
         return $out;
     }

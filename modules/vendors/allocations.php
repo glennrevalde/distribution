@@ -82,7 +82,7 @@ if ($a === 'list') {
       </div>
     </form>
     <div class="card"><div class="table-responsive"><table class="table table-sm table-hover mb-0 alloc-list">
-      <thead><tr><th>No.</th><th>Date</th><th>Supplier</th><th>Location</th><th>Assigned to</th><th class="num">Items</th><th class="num">Crates allocated</th><th class="num">Crates picked</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>No.</th><th>Date</th><th>Supplier</th><th>Location</th><th>Assigned to</th><th class="num">Items</th><th class="num"><?= h(Crates::kindsLabel()) ?> allocated</th><th class="num"><?= h(Crates::kindsLabel()) ?> picked</th><th>Status</th><th></th></tr></thead>
       <tbody>
       <?php foreach ($rows as $r): ?>
         <tr class="status-<?= h($r['status']) ?>">
@@ -233,7 +233,8 @@ foreach ($items as $it) {
 }
 $unitsByItem = [];
 foreach (Uom::unitsByItem(array_keys($itemById)) as $iid => $list) {
-    $unitsByItem[$iid] = array_map(fn($u) => ['id' => $u['id'], 'code' => $u['code'], 'v' => $u['v'], 'base' => $u['base']], $list);
+    // v14: 'w' is what the item's containers are called (crates, sacks)
+    $unitsByItem[$iid] = array_map(fn($u) => ['id' => $u['id'], 'code' => $u['code'], 'v' => $u['v'], 'base' => $u['base'], 'w' => $u['v'] ? strtolower(Crates::word((int)$iid, true)) : ''], $list);
 }
 $canSave = !$locked && Access::can($pageKey, $al ? 'edit' : 'create');
 $title = $al ? 'Allocation ' . $al['alloc_no'] : 'New Supplier Allocation';
@@ -316,23 +317,25 @@ layout_start($title, ['actions' => btn_link(url($pageKey), 'All allocations', 'b
     if (!item || !sel) return;
     const list = units[item.value] || [];
     const want = sel.value || sel.dataset.value || '';
-    sel.innerHTML = list.map((u) => '<option value="' + u.id + '">' + String(u.code).replace(/</g, '&lt;') + (u.v ? ' (crates)' : '') + '</option>').join('');
+    sel.innerHTML = list.map((u) => '<option value="' + u.id + '"' + (u.v ? ' data-w="' + (u.w || 'crates') + '"' : '') + '>' + String(u.code).replace(/</g, '&lt;') + (u.v ? ' (' + (u.w || 'crates') + ')' : '') + '</option>').join('');
     const crate = list.find((u) => u.v), base = list.find((u) => u.base);
     sel.value = list.some((u) => String(u.id) === String(want)) ? want : String((crate || base || list[0] || { id: '' }).id);
     tr.querySelector('.al-desc').textContent = names[item.value] || '';
   }
   function sum() {
-    let lines = 0, crates = 0;
+    let lines = 0; const boxes = {};
     tb.querySelectorAll('tr').forEach((tr) => {
       const use = tr.querySelector('[data-al-use]'), q = tr.querySelector('[data-al-qty]'), sel = tr.querySelector('[data-al-uom]');
       if (!use || !use.checked || !(num(q.value) > 0)) return;
       lines++;
       const o = sel && sel.options[sel.selectedIndex];
-      if (o && /\(crates\)/.test(o.textContent)) crates += num(q.value);
+      if (o && o.dataset.w) boxes[o.dataset.w] = (boxes[o.dataset.w] || 0) + num(q.value);
       tr.classList.add('is-used');
     });
     tb.querySelectorAll('tr').forEach((tr) => { const u = tr.querySelector('[data-al-use]'); if (u) tr.classList.toggle('is-used', u.checked); });
-    document.getElementById('alSum').textContent = lines ? lines + (lines === 1 ? ' item, ' : ' items, ') + crates + (crates === 1 ? ' crate' : ' crates') : 'Nothing allocated yet';
+    const one = (w, n) => (n === 1 ? w.replace(/s$/, '') : w);
+    const boxText = Object.keys(boxes).map((w) => boxes[w] + ' ' + one(w, boxes[w])).join(', ');
+    document.getElementById('alSum').textContent = lines ? lines + (lines === 1 ? ' item' : ' items') + (boxText ? ', ' + boxText : ', 0 crates') : 'Nothing allocated yet';
   }
   function addRow(after, copyFrom) {
     const html = tpl.innerHTML.replace(/__i__/g, 'n' + Date.now() + Math.floor(Math.random() * 1000));

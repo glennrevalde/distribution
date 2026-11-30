@@ -277,10 +277,17 @@ handle_post(function () use ($pageKey, $type, $edit, $ownOut, $postedFrom, $site
     $id = Txn::save($type, $h, $lines);
     // v12: the request it serves: the one it was prepared from, else the request of the To site for the date
     $reqId = DispatchRequests::linkDispatch($id, pint('request_id'), $to, $date);
-    $packed = (int)DB::value("SELECT COUNT(*) FROM crate_movements WHERE txn_id = :t AND kind = 'pack'", ['t' => $id]);
+    // v14: what was packed from loose stock, crates and sacks counted apart
+    $packedBy = [];
+    foreach (DB::all("SELECT c.item_id FROM crate_movements m JOIN crates c ON c.id = m.crate_id WHERE m.txn_id = :t AND m.kind = 'pack'", ['t' => $id]) as $pk) {
+        $w = Crates::word((int)$pk['item_id']);
+        $packedBy[$w] = ($packedBy[$w] ?? 0) + 1;
+    }
+    $packed = array_sum($packedBy);
+    $packedText = implode(' and ', array_map(fn($w, $n) => $n . ' ' . strtolower($n === 1 ? $w : Crates::containerPlural($w)), array_keys($packedBy), $packedBy));
     $n = count(array_unique(array_column($lines, 'site_id')));
     flash('success', 'Dispatch ' . Txn::load($id)['txn_no'] . ' recorded' . ($n > 1 ? ', from ' . $n . ' sites to ' . ($siteNames[$to] ?? 'one site') : '') . '.'
-        . ($packed ? ' ' . $packed . ' crate' . ($packed === 1 ? ' was' : 's were') . ' packed from loose stock and sent with it.' : '')
+        . ($packed ? ' ' . ucfirst($packedText) . ($packed === 1 ? ' was' : ' were') . ' packed from loose stock and sent with it.' : '')
         . ' Print it on the POS printer from the dispatch.'
         . ($reqId ? ' It is recorded against request ' . (string)DB::value('SELECT request_no FROM dispatch_requests WHERE id = :r', ['r' => $reqId]) . '.' : ''));
     redirect_after_save(url($pageKey, ['a' => 'new']), url($pageKey, ['a' => 'view', 'id' => $id]));
@@ -520,7 +527,7 @@ if ($fromReq && !is_post()) {
 
 <div class="card card-body mb-3 ds-lines">
   <div class="table-responsive"><table class="table table-sm tr-table ds-table<?= $crateOn ? ' tr-has-crates' : '' ?><?= count($fromSites) > 1 ? ' ds-many' : '' ?>" id="dsTable">
-    <thead><tr><th>Item<span class="ds-site-h"> and the site it comes from</span></th><th class="num">On hand at source</th><?= $lotTracked ? '<th class="tr-lotsum-h">Production / expiry date</th>' : '' ?><?= $crateOn ? '<th>Conversion</th>' : '' ?><th class="num">Qty to dispatch</th><?= $crateOn ? '<th>Crates</th>' : '' ?><th></th></tr></thead><tbody>
+    <thead><tr><th>Item<span class="ds-site-h"> and the site it comes from</span></th><th class="num">On hand at source</th><?= $lotTracked ? '<th class="tr-lotsum-h">Production / expiry date</th>' : '' ?><?= $crateOn ? '<th>Conversion</th>' : '' ?><th class="num">Qty to dispatch</th><?= $crateOn ? '<th>' . h(Crates::kindsLabel()) . '</th>' : '' ?><th></th></tr></thead><tbody>
   <?php foreach ($rows as $i => $r): ?>
     <?= $lineRow($r, (string)$i) ?>
     <?= $lotTracked ? $lotBox($r, (string)$i) : '' ?>

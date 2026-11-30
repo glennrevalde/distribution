@@ -1718,7 +1718,11 @@ tr.ds-just-added > td { animation: ds-added 1.4s var(--ease); }
   .drq-sent-table thead { display: none; }
   .drq-sent-table, .drq-sent-table tbody { display: block; width: 100%; }
   .drq-sent-table tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .3rem .7rem; padding: .7rem .85rem; border-bottom: 1px solid var(--line-soft); }
-  .drq-sent-table tbody td { display: block; padding: 0; border: 0 !important; text-align: left !important; min-width: 0; }
+  .drq-sent-table tbody td { display: block; padding: 0; border: 0 !important; text-align: left !important; min-width: 0; background: transparent !important; box-shadow: none !important; }
+  .drq-sent-table td[data-label]:not(.drq-c-unit):not(.drq-c-alloc) { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .drq-sent-table td.drq-c-unit { align-self: start; }
+  .drq-sent-table tbody td.drq-c-item, .drq-sent-table tbody td.drq-c-unit { padding: 0 !important; }
+  .drq-sent-table td.drq-c-alloc { order: 1; padding-top: .3rem; }   /* Requested, Dispatched and Unserved on one row, the warehouses under them */
   .drq-sent-table td.drq-c-item { grid-column: 1 / 3; }
   .drq-sent-table td.drq-c-unit { grid-column: 3; text-align: right !important; font-weight: 600; }
   .drq-sent-table td.drq-c-alloc { grid-column: 1 / -1; }

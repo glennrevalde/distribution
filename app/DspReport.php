@@ -159,8 +159,22 @@ final class DspReport
 
     public static function unitText(string $unit, float $q): string
     {
-        if (strcasecmp($unit, 'CRT') === 0) {
-            return abs($q - 1) < 0.00001 ? 'crate' : 'crates';
+        // crates and sacks (the units of a weight that varies) read as words: "2 crates", "1 sack"
+        static $words = null;
+        if ($words === null) {
+            $words = [];
+            try {
+                foreach (DB::all('SELECT code, name FROM uom_units WHERE is_variable = 1') as $u) {
+                    $words[strtoupper((string)$u['code'])] = Crates::wordOf((string)$u['name'], (string)$u['code']);
+                }
+            } catch (Throwable $e) {
+                $words = [];
+            }
+            $words += ['CRT' => 'Crate'];
+        }
+        $one = $words[strtoupper($unit)] ?? null;
+        if ($one !== null) {
+            return strtolower(abs($q - 1) < 0.00001 ? $one : Crates::containerPlural($one));
         }
         return $unit;
     }

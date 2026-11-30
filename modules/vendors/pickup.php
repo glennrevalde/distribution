@@ -72,6 +72,8 @@ function pickup_line_js(?array $l): ?array
         'id' => (int)$l['id'], 'item_id' => (int)$l['item_id'], 'code' => $l['item_code'], 'name' => $l['item_name'], 'unit' => $l['unit_label'], 'base' => $l['base'],
         'crate' => $l['is_crate'], 'qty' => (float)$l['qty'], 'picked' => (int)$l['picked'] === 1, 'picked_qty' => round((float)$l['picked_qty'], 4),
         'picked_count' => (float)$l['picked_count'],
+        // v14: what the item's container is called (Crate / Sack)
+        'one' => Crates::word((int)$l['item_id']), 'many' => Crates::word((int)$l['item_id'], true),
         'crates' => array_map(fn($c) => ['no' => (string)$c['crate_no'], 'pcs' => (float)$c['pcs'], 'qty' => (float)$c['qty'],
             'prod' => $c['production_date'] ?: '', 'exp' => $c['expiry_date'] ?: ''], $l['crates']),
     ];
@@ -138,8 +140,14 @@ layout_start('Pick-Up Supplier Items', ['js' => ['js/crates.js'], 'actions' => p
 <?php foreach ($allocs as $al):
     $lines = $data[(int)$al['id']];
     $done = count(array_filter($lines, fn($l) => $l['picked']));
-    $crates = array_sum(array_map(fn($l) => $l['crate'] ? count($l['crates']) : 0, $lines));
-    $cratesAlloc = array_sum(array_map(fn($l) => $l['crate'] ? $l['qty'] : 0, $lines));
+    // containers loaded against allocated, by what they are called: "2 of 4 crates, 0 of 6 sacks"
+    $boxes = [];
+    foreach ($lines as $l) {
+        if ($l['crate']) {
+            $boxes[$l['many']] = [($boxes[$l['many']][0] ?? 0) + count($l['crates']), ($boxes[$l['many']][1] ?? 0) + $l['qty']];
+        }
+    }
+    $boxText = implode('', array_map(fn($w, $b) => ', ' . $b[0] . ' of ' . qty($b[1]) . ' ' . strtolower($w), array_keys($boxes), $boxes));
     $kg = array_sum(array_column($lines, 'picked_qty'));
     $isOpen = (int)$al['id'] === (int)$openId;
     $received = $al['status'] === 'received';
@@ -151,7 +159,7 @@ layout_start('Pick-Up Supplier Items', ['js' => ['js/crates.js'], 'actions' => p
         <span class="pickup-meta"><span><i class="bi bi-geo-alt"></i> <?= h($al['site_name']) ?></span><span><i class="bi bi-person"></i> <?= h($al['assigned_username'] ?: ($al['assigned_to'] ?: 'Not assigned')) ?></span><span class="text-muted"><?= h($al['alloc_no']) ?></span></span>
         <span class="pickup-progress" title="<?= $done ?> of <?= count($lines) ?> items picked up">
           <span class="pickup-meter"><span style="width:<?= count($lines) ? round($done / count($lines) * 100) : 0 ?>%"></span></span>
-          <span class="pickup-count" data-pk-count><?= $done ?> of <?= count($lines) ?> items, <?= $crates ?> of <?= qty($cratesAlloc) ?> crates</span>
+          <span class="pickup-count" data-pk-count><?= $done ?> of <?= count($lines) ?> items<?= h($boxText) ?></span>
         </span>
         <span class="state-text state-<?= h($al['status']) ?>" data-pk-status><?= h(Allocations::statusText($al['status'])) ?></span>
         <i class="bi bi-chevron-down pickup-chev"></i>
@@ -165,15 +173,15 @@ layout_start('Pick-Up Supplier Items', ['js' => ['js/crates.js'], 'actions' => p
           <tr data-line="<?= (int)$l['id'] ?>" class="<?= $l['picked'] ? 'is-done' : '' ?>">
             <td class="fw-semibold"><?= h($l['code']) ?></td><td><?= h($l['name']) ?></td><td data-label="U/M"><?= h($l['unit']) ?></td>
             <td class="num" data-label="Allocated"><?= qty($l['qty']) ?></td>
-            <td class="num" data-label="Picked up" data-pk-picked><?= $l['crate'] ? count($l['crates']) . ' crate' . (count($l['crates']) === 1 ? '' : 's') : ($l['picked_qty'] > 0 ? qty($l['picked_qty']) . ' ' . h($l['base']) : '') ?></td>
+            <td class="num" data-label="Picked up" data-pk-picked><?= $l['crate'] ? count($l['crates']) . ' ' . h(strtolower(count($l['crates']) === 1 ? $l['one'] : $l['many'])) : ($l['picked_qty'] > 0 ? qty($l['picked_qty']) . ' ' . h($l['base']) : '') ?></td>
             <td class="num" data-label="Weight" data-pk-kg><?= $l['picked_qty'] > 0 ? qty($l['picked_qty']) . ' ' . h($l['base']) : '' ?></td>
             <td class="text-center"><i class="bi <?= $l['picked'] ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted' ?>" data-pk-done aria-label="<?= $l['picked'] ? 'Picked up' : 'Not picked up yet' ?>"></i></td>
             <td class="text-end text-nowrap">
               <input type="hidden" data-f="crates" value="<?= h($l['crate'] && $l['crates'] ? json_encode($l['crates']) : '') ?>">
               <?php if ($received || !$canPick): ?>
-                <?php if ($l['crate'] && $l['crates']): ?><button type="button" class="btn btn-sm btn-outline-secondary" data-pk-view><i class="bi bi-boxes"></i> Crates</button><?php endif; ?>
+                <?php if ($l['crate'] && $l['crates']): ?><button type="button" class="btn btn-sm btn-outline-secondary" data-pk-view><i class="bi bi-boxes"></i> <?= h($l['many']) ?></button><?php endif; ?>
               <?php elseif ($l['crate']): ?>
-                <button type="button" class="btn btn-sm btn-primary" data-pk-crates><i class="bi bi-boxes"></i> <?= $l['crates'] ? 'Change crates' : 'Weigh crates' ?></button>
+                <button type="button" class="btn btn-sm btn-primary" data-pk-crates><i class="bi bi-boxes"></i> <?= h(($l['crates'] ? 'Change ' : 'Weigh ') . strtolower($l['many'])) ?></button>
               <?php else: ?>
                 <span class="pk-qty"><input class="form-control form-control-sm text-end" inputmode="decimal" data-pk-qty value="<?= $l['picked_qty'] > 0 ? h(qty($l['picked_qty'])) : '' ?>" placeholder="<?= h($l['base']) ?>" aria-label="Quantity picked up in <?= h($l['base']) ?>">
                 <button type="button" class="btn btn-sm btn-primary" data-pk-save>Save</button></span>
@@ -230,10 +238,10 @@ layout_start('Pick-Up Supplier Items', ['js' => ['js/crates.js'], 'actions' => p
   function refresh(card) {
     const id = +card.dataset.alloc, lines = data[id] || [];
     const done = lines.filter((l) => l.picked).length;
-    const crates = lines.reduce((a, l) => a + (l.crate ? l.crates.length : 0), 0);
-    const crAlloc = lines.reduce((a, l) => a + (l.crate ? l.qty : 0), 0);
+    const boxes = {};
+    lines.forEach((l) => { if (l.crate) { const w = (l.many || 'Crates').toLowerCase(); boxes[w] = boxes[w] || [0, 0]; boxes[w][0] += l.crates.length; boxes[w][1] += num(l.qty); } });
     const kg = lines.reduce((a, l) => a + num(l.picked_qty), 0);
-    card.querySelector('[data-pk-count]').textContent = done + ' of ' + lines.length + ' items, ' + crates + ' of ' + crAlloc + ' crates';
+    card.querySelector('[data-pk-count]').textContent = done + ' of ' + lines.length + ' items' + Object.keys(boxes).map((w) => ', ' + boxes[w][0] + ' of ' + String(+boxes[w][1].toFixed(4)) + ' ' + w).join('');
     card.querySelector('.pickup-meter span').style.width = (lines.length ? Math.round(done / lines.length * 100) : 0) + '%';
     const t = card.querySelector('[data-pk-total]');
     t.textContent = fq(kg); t.classList.remove('tick'); void t.offsetWidth; t.classList.add('tick');
@@ -241,12 +249,12 @@ layout_start('Pick-Up Supplier Items', ['js' => ['js/crates.js'], 'actions' => p
 
   function paintLine(tr, l) {
     tr.classList.toggle('is-done', l.picked);
-    tr.querySelector('[data-pk-picked]').textContent = l.crate ? l.crates.length + (l.crates.length === 1 ? ' crate' : ' crates') : (l.picked_qty > 0 ? fq(l.picked_qty) + ' ' + l.base : '');
+    tr.querySelector('[data-pk-picked]').textContent = l.crate ? l.crates.length + ' ' + (l.crates.length === 1 ? (l.one || 'Crate') : (l.many || 'Crates')).toLowerCase() : (l.picked_qty > 0 ? fq(l.picked_qty) + ' ' + l.base : '');
     tr.querySelector('[data-pk-kg]').textContent = l.picked_qty > 0 ? fq(l.picked_qty) + ' ' + l.base : '';
     const d = tr.querySelector('[data-pk-done]');
     d.className = 'bi ' + (l.picked ? 'bi-check-circle-fill text-success' : 'bi-circle text-muted');
     const h = tr.querySelector('input[data-f="crates"]'); if (h) h.value = l.crates.length ? JSON.stringify(l.crates) : '';
-    const b = tr.querySelector('[data-pk-crates]'); if (b) b.innerHTML = '<i class="bi bi-boxes"></i> ' + (l.crates.length ? 'Change crates' : 'Weigh crates');
+    const b = tr.querySelector('[data-pk-crates]'); if (b) b.innerHTML = '<i class="bi bi-boxes"></i> ' + (l.crates.length ? 'Change ' : 'Weigh ') + (l.many || 'Crates').toLowerCase();
     tr.classList.remove('row-new'); void tr.offsetWidth; tr.classList.add('row-new');
   }
 
@@ -271,7 +279,7 @@ layout_start('Pick-Up Supplier Items', ['js' => ['js/crates.js'], 'actions' => p
     if (!l) return;
     if (b.hasAttribute('data-pk-crates') || b.hasAttribute('data-pk-view')) {
       const view = b.hasAttribute('data-pk-view');
-      window.CrateWindow.open({ dir: 'in', title: l.code + ' ' + l.name, base: l.base, next: nextNo, defaultCount: Math.max(1, Math.round(l.qty)) || 5,
+      window.CrateWindow.open({ dir: 'in', title: l.code + ' ' + l.name, base: l.base, next: nextNo, one: l.one, many: l.many, defaultCount: Math.max(1, Math.round(l.qty)) || 5,
         sub: view ? 'Crates received.' : 'Allocated: ' + l.qty + ' ' + l.unit + '. Type each crate as it is loaded; Replicate copies the first crate\'s heads and dates down.',
         value: JSON.stringify(l.crates), today: <?= json_encode($date) ?>,
         onSave: view ? null : (list) => send(card, tr, l, { crates: JSON.stringify(list), done: list.length ? '1' : '0' }) });

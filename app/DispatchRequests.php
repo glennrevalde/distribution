@@ -340,6 +340,9 @@ final class DispatchRequests
                     if ($row['crate']) {
                         $row['factor'] = 1.0;
                         $row['whole'] = true;
+                        // v14: what the container is called: Crate / Crates, Sack / Sacks
+                        $row['one'] = Crates::wordOf($row['name'], $row['code']);
+                        $row['many'] = Crates::containerPlural($row['one']);
                         $crates[] = $row;
                     } elseif ((int)$u['is_base'] === 1) {
                         $row['factor'] = 1.0;
@@ -370,13 +373,19 @@ final class DispatchRequests
         return $res;
     }
 
-    /** "crates", or the unit's code; a unit's word in a sentence ("3 box", "2 crates") */
+    /** "crates" ("sacks"), or the unit's code; a unit's word in a sentence ("3 box", "2 crates", "1 sack") */
     public static function unitWord(array $u, float $q = 2): string
     {
         if (!empty($u['crate'])) {
-            return abs($q - 1) < self::EPS ? 'crate' : 'crates';
+            return strtolower(abs($q - 1) < self::EPS ? (string)($u['one'] ?? 'Crate') : (string)($u['many'] ?? 'Crates'));
         }
         return (string)$u['code'];
+    }
+
+    /** v14: the key of a unit on the forms and in their totals: "crates", "sacks", or the unit's code */
+    public static function unitKey(array $u): string
+    {
+        return !empty($u['crate']) ? strtolower((string)($u['many'] ?? 'Crates')) : (string)$u['code'];
     }
 
     /**
@@ -399,7 +408,7 @@ final class DispatchRequests
     public static function unitLabel(array $u): string
     {
         if (!empty($u['crate'])) {
-            return 'Crates';
+            return (string)($u['many'] ?? 'Crates');
         }
         $name = trim((string)$u['name']);
         return $name !== '' ? $name : (string)$u['code'];
@@ -535,7 +544,7 @@ final class DispatchRequests
                     } else {
                         $cell['loose'] += $left * $l['factor'];
                     }
-                    $unit = fn(float $q) => $l['crate'] ? (abs($q - 1) < self::EPS ? 'crate' : 'crates') : $l['code'];
+                    $unit = fn(float $q) => $l['crate'] ? strtolower(Crates::word($iid, abs($q - 1) >= self::EPS)) : $l['code'];
                     $cell['who'][] = $r['site_name'] . ': ' . qty($left) . ' ' . $unit($left)
                         . ($left < $l['qty'] - self::EPS ? ' (of ' . qty($l['qty']) . ', the rest sent)' : '');
                     unset($cell);
@@ -593,7 +602,7 @@ final class DispatchRequests
                     fail($code . ': that unit is not in its U/M set any more. Open the request again.');
                 }
                 if ($u['whole'] && abs($q - round($q)) > self::EPS) {
-                    fail($code . ': ask for whole ' . ($u['crate'] ? 'crates' : $u['code']) . ' (' . qty($q) . ' was typed).');
+                    fail($code . ': ask for whole ' . self::unitWord($u) . ' (' . qty($q) . ' was typed).');
                 }
                 $keep[] = ['item_id' => $iid, 'uom_id' => $uid, 'unit_code' => $u['crate'] ? 'crates' : $u['code'], 'factor' => $u['factor'], 'is_crate' => $u['crate'] ? 1 : 0, 'qty' => round($q, 4)];
             }
@@ -874,7 +883,7 @@ final class DispatchRequests
                         }
                         $u = self::units([$iid])[$iid][$uid] ?? ['whole' => $l['crate'], 'crate' => $l['crate'], 'code' => $l['code']];
                         if (!empty($u['whole']) && abs($q - round($q)) > self::EPS) {
-                            fail($code . ' for ' . $reqs[$rid]['site_name'] . ': allocate whole ' . ($l['crate'] ? 'crates' : $l['code']) . ' (' . qty($q) . ' was typed).');
+                            fail($code . ' for ' . $reqs[$rid]['site_name'] . ': allocate whole ' . ($l['crate'] ? strtolower(Crates::word($iid, true)) : $l['code']) . ' (' . qty($q) . ' was typed).');
                         }
                         $new[$rid][$iid][$uid][$sid] = $q;
                         $itemIds[$iid] = 1;
@@ -900,7 +909,7 @@ final class DispatchRequests
                 $have = $stock[$iid][$sid] ?? ['crates' => 0, 'loose' => 0.0];
                 $code = self::item($iid)['code'];
                 if ($c['crates'] > $have['crates'] + self::EPS) {
-                    fail($code . ': ' . $wh[$sid] . ' has ' . $have['crates'] . ' crate' . ($have['crates'] === 1 ? '' : 's') . ' left; ' . qty($c['crates']) . ' are allocated from it.');
+                    fail($code . ': ' . $wh[$sid] . ' has ' . $have['crates'] . ' ' . strtolower(Crates::word($iid, $have['crates'] !== 1)) . ' left; ' . qty($c['crates']) . ' are allocated from it.');
                 }
                 if (!$negOk && $c['loose'] > $have['loose'] + 0.001) {
                     $base = self::item($iid)['unit'];
@@ -964,7 +973,7 @@ final class DispatchRequests
                         $from[$sid] = 1;
                     }
                     if (count($list) < $n) {
-                        $short[] = $code . ' at ' . ($names[$sid] ?? 'the warehouse') . ': ' . count($list) . ' of ' . $n . ' crates are there';
+                        $short[] = $code . ' at ' . ($names[$sid] ?? 'the warehouse') . ': ' . count($list) . ' of ' . $n . ' ' . strtolower(Crates::word($iid, $n !== 1)) . ' ' . (count($list) === 1 ? 'is' : 'are') . ' there';
                     }
                 }
                 $q = round($c['loose'], 4);
@@ -1049,6 +1058,7 @@ final class DispatchRequests
             $o = self::outstanding($r, $disp[$r['id']] ?? []);
             $crates = 0.0;
             $loose = [];
+            $boxes = [];
             $items = 0;
             foreach ($o as $iid => $bySite) {
                 $any = false;
@@ -1057,6 +1067,11 @@ final class DispatchRequests
                         $any = true;
                     }
                     $crates += $c['crates'];
+                    if ($c['crates'] > self::EPS) {
+                        // v14: crates and sacks counted apart
+                        $w = Crates::word((int)$iid);
+                        $boxes[$w] = ($boxes[$w] ?? 0) + $c['crates'];
+                    }
                     if ($c['loose'] > self::EPS) {
                         $u = self::item($iid)['unit'];
                         $loose[$u] = ($loose[$u] ?? 0) + $c['loose'];
@@ -1069,6 +1084,7 @@ final class DispatchRequests
             }
             $r['out'] = $o;
             $r['crates'] = $crates;
+            $r['containers'] = $boxes;
             $r['loose'] = $loose;
             $r['items'] = $items;
             $r['dispatched'] = !empty($disp[$r['id']]);
@@ -1081,8 +1097,8 @@ final class DispatchRequests
     public static function leftText(array $r): string
     {
         $parts = [];
-        if ($r['crates'] > 0) {
-            $parts[] = qty($r['crates']) . ' crate' . (abs($r['crates'] - 1) < self::EPS ? '' : 's');
+        foreach ($r['containers'] ?? ($r['crates'] > 0 ? ['Crate' => $r['crates']] : []) as $w => $n) {
+            $parts[] = qty($n) . ' ' . strtolower(abs($n - 1) < self::EPS ? $w : Crates::containerPlural($w));
         }
         foreach ($r['loose'] as $u => $q) {
             $parts[] = qty($q) . ($u !== '' ? ' ' . $u : '');

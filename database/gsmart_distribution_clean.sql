@@ -1,7 +1,7 @@
 -- =====================================================================
 --  G-SMaRT Distribution System - clean database (setup lists and users, no transactions)
---  Generated 2026-11-30 00:31:45 +08:00 from database `gsmart_distribution`
---  114 tables, 1306 rows (0 transactions)
+--  Generated 2026-11-30 21:52:11 +08:00 from database `gsmart_distribution`
+--  114 tables, 1310 rows (0 transactions)
 --
 --  Import:  phpMyAdmin > Import > choose this file > Go
 --      or:  mysql -u root -p < gsmart_distribution_sample.sql
@@ -2266,91 +2266,92 @@ CREATE TABLE dispatch_request_txns (
 --  2. DATA
 -- ---------------------------------------------------------------------
 
--- settings (55 rows)
+-- settings (56 rows)
 INSERT INTO `settings` (`setting_key`,`setting_value`,`updated_at`) VALUES
-('adopt_group_price','1','2026-11-30 00:31:44'),
-('allow_negative_stock','1','2026-11-30 00:31:44'),
-('audit_retention_years','10','2026-11-30 00:31:44'),
-('auto_recost_limit','2000','2026-11-30 00:31:44'),
-('auto_recost_scope','process','2026-11-30 00:31:44'),
-('bir_signatory_name','','2026-11-30 00:31:44'),
-('bir_signatory_tin','','2026-11-30 00:31:44'),
-('bir_signatory_title','','2026-11-30 00:31:44'),
-('bir_zip_code','','2026-11-30 00:31:44'),
-('block_expired_sales','0','2026-11-30 00:31:44'),
-('block_zero_cost_processing','1','2026-11-30 00:31:44'),
-('block_zero_cost_sales','1','2026-11-30 00:31:44'),
-('bt_printer_autoprint','0','2026-11-30 00:31:44'),
-('bt_printer_cut','0','2026-11-30 00:31:44'),
-('bt_printer_enabled','0','2026-11-30 00:31:44'),
-('bt_printer_feed','4','2026-11-30 00:31:44'),
-('bt_printer_name','','2026-11-30 00:31:44'),
-('bt_printer_width','32','2026-11-30 00:31:44'),
-('closing_date','','2026-11-30 00:31:44'),
-('company_address','Company address','2026-11-30 00:31:45'),
-('company_email','','2026-11-30 00:31:45'),
-('company_logo','','2026-11-30 00:31:44'),
-('company_name','Your Company Name','2026-11-30 00:31:45'),
-('company_phone','','2026-11-30 00:31:45'),
-('company_tin','','2026-11-30 00:31:45'),
-('costing_method','weighted_average','2026-11-30 00:31:44'),
-('expiry_warn_days','30','2026-11-30 00:31:44'),
-('finance_charge_grace_days','0','2026-11-30 00:31:44'),
-('finance_charge_min','50','2026-11-30 00:31:44'),
-('finance_charge_on_charges','0','2026-11-30 00:31:44'),
-('finance_charge_rate','12','2026-11-30 00:31:44'),
-('fiscal_year_start_month','1','2026-11-30 00:31:44'),
-('item_search_by_page','','2026-11-30 00:31:44'),
-('item_search_format','code_name','2026-11-30 00:31:44'),
-('large_discount_pct','10','2026-11-30 00:31:44'),
-('logo_targets','','2026-11-30 00:31:44'),
-('max_failed_logins','5','2026-11-30 00:31:44'),
-('pos_check_tender','1','2026-11-30 00:31:44'),
-('pos_posting_mode','per_sale','2026-11-30 00:31:44'),
-('pos_receipt_footer','Thank you for shopping!\nThis serves as your official receipt.','2026-11-30 00:31:44'),
-('pos_receipt_show_customer','1','2026-11-30 00:31:44'),
-('pos_receipt_title','OFFICIAL RECEIPT','2026-11-30 00:31:44'),
-('pos_receipt_title_charge','CHARGE INVOICE','2026-11-30 00:31:44'),
-('pos_receipt_title_payment','ACKNOWLEDGEMENT RECEIPT','2026-11-30 00:31:44'),
-('pos_receipt_title_return','RETURN / REFUND','2026-11-30 00:31:44'),
-('processing_cost_tolerance','2','2026-11-30 00:31:44'),
-('pw_expiry_days','90','2026-11-30 00:31:44'),
-('pw_min_length','8','2026-11-30 00:31:44'),
-('pw_require_number','1','2026-11-30 00:31:44'),
-('pw_require_symbol','1','2026-11-30 00:31:44'),
-('pw_require_upper','1','2026-11-30 00:31:44'),
-('session_timeout_minutes','30','2026-11-30 00:31:44'),
-('track_expiry','0','2026-11-30 00:31:44'),
-('track_group_sales','1','2026-11-30 00:31:44'),
-('withholding_agent','1','2026-11-30 00:31:44');
+('adopt_group_price','1','2026-11-30 21:52:10'),
+('allow_negative_stock','1','2026-11-30 21:52:10'),
+('audit_retention_years','10','2026-11-30 21:52:10'),
+('auto_recost_limit','2000','2026-11-30 21:52:10'),
+('auto_recost_scope','process','2026-11-30 21:52:10'),
+('bir_signatory_name','','2026-11-30 21:52:10'),
+('bir_signatory_tin','','2026-11-30 21:52:10'),
+('bir_signatory_title','','2026-11-30 21:52:10'),
+('bir_zip_code','','2026-11-30 21:52:10'),
+('block_expired_sales','0','2026-11-30 21:52:10'),
+('block_zero_cost_processing','1','2026-11-30 21:52:10'),
+('block_zero_cost_sales','1','2026-11-30 21:52:10'),
+('bt_printer_autoprint','0','2026-11-30 21:52:10'),
+('bt_printer_cut','0','2026-11-30 21:52:10'),
+('bt_printer_enabled','0','2026-11-30 21:52:10'),
+('bt_printer_feed','4','2026-11-30 21:52:10'),
+('bt_printer_name','','2026-11-30 21:52:10'),
+('bt_printer_width','32','2026-11-30 21:52:10'),
+('closing_date','','2026-11-30 21:52:10'),
+('company_address','Company address','2026-11-30 21:52:11'),
+('company_email','','2026-11-30 21:52:11'),
+('company_logo','','2026-11-30 21:52:10'),
+('company_name','Your Company Name','2026-11-30 21:52:11'),
+('company_phone','','2026-11-30 21:52:11'),
+('company_tin','','2026-11-30 21:52:11'),
+('costing_method','weighted_average','2026-11-30 21:52:10'),
+('expiry_warn_days','30','2026-11-30 21:52:10'),
+('finance_charge_grace_days','0','2026-11-30 21:52:10'),
+('finance_charge_min','50','2026-11-30 21:52:10'),
+('finance_charge_on_charges','0','2026-11-30 21:52:10'),
+('finance_charge_rate','12','2026-11-30 21:52:10'),
+('fiscal_year_start_month','1','2026-11-30 21:52:10'),
+('item_search_by_page','','2026-11-30 21:52:10'),
+('item_search_format','code_name','2026-11-30 21:52:10'),
+('large_discount_pct','10','2026-11-30 21:52:10'),
+('logo_targets','','2026-11-30 21:52:10'),
+('max_failed_logins','5','2026-11-30 21:52:10'),
+('pos_check_tender','1','2026-11-30 21:52:10'),
+('pos_posting_mode','per_sale','2026-11-30 21:52:10'),
+('pos_receipt_footer','Thank you for shopping!\nThis serves as your official receipt.','2026-11-30 21:52:10'),
+('pos_receipt_show_customer','1','2026-11-30 21:52:10'),
+('pos_receipt_title','OFFICIAL RECEIPT','2026-11-30 21:52:10'),
+('pos_receipt_title_charge','CHARGE INVOICE','2026-11-30 21:52:10'),
+('pos_receipt_title_payment','ACKNOWLEDGEMENT RECEIPT','2026-11-30 21:52:10'),
+('pos_receipt_title_return','RETURN / REFUND','2026-11-30 21:52:10'),
+('processing_cost_tolerance','2','2026-11-30 21:52:10'),
+('pw_expiry_days','90','2026-11-30 21:52:10'),
+('pw_min_length','8','2026-11-30 21:52:10'),
+('pw_require_number','1','2026-11-30 21:52:10'),
+('pw_require_symbol','1','2026-11-30 21:52:10'),
+('pw_require_upper','1','2026-11-30 21:52:10'),
+('session_timeout_minutes','30','2026-11-30 21:52:10'),
+('track_expiry','0','2026-11-30 21:52:10'),
+('track_group_sales','1','2026-11-30 21:52:10'),
+('uom_kilos_sacks','1','2026-11-30 21:52:10'),
+('withholding_agent','1','2026-11-30 21:52:10');
 
 -- users (11 rows)
 INSERT INTO `users` (`id`,`username`,`password_hash`,`full_name`,`email`,`employee_no`,`pos_default_site_id`,`pos_default_class_id`,`status`,`approval_status`,`created_via`,`approved_by`,`approved_at`,`rejected_reason`,`is_platform`,`must_change_password`,`password_changed_at`,`failed_attempts`,`last_login_at`,`last_login_ip`,`created_by`,`created_at`,`updated_at`) VALUES
-(1,'admin','$2y$10$zuyAD9V97xVxpIyKVNtamOPek.oXoeI9LYYWIQdS3icZoufLOwjqm','System Administrator','admin@northpoint.test','EMP-001',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,1,'2026-11-30 00:31:44',0,NULL,NULL,NULL,'2026-11-30 00:31:44',NULL),
-(2,'accountant','$2y$10$wTs0zlmouj6S1s79FsygbOCNxbFNmrPoemRo5hbcZnGMu5Ep4zLyq','Ana Cruz','accountant@northpoint.test','EMP-002',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 00:31:45',0,NULL,NULL,NULL,'2026-11-30 00:31:45',NULL),
-(3,'arclerk','$2y$10$TJIoazm68YSKoMVvI6Hl7eJAaP.N1lB2vm2gXJFVtIwG5IBT5avnW','Ben Garcia','arclerk@northpoint.test','EMP-003',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 00:31:45',0,NULL,NULL,NULL,'2026-11-30 00:31:45',NULL),
-(4,'apclerk','$2y$10$v4N3U2MvmU0S3BXouognfenv3blBMIcCOuzz/llA91Id61EoqiT3C','Carla Lim','apclerk@northpoint.test','EMP-004',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 00:31:45',0,NULL,NULL,NULL,'2026-11-30 00:31:45',NULL),
-(5,'invclerk','$2y$10$H7gYCtPS1SwKt8D/evCQE.xglasZcRjQ44qoexWcT7N8FLYdZAzyK','Dan Villanueva','invclerk@northpoint.test','EMP-005',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 00:31:45',0,NULL,NULL,NULL,'2026-11-30 00:31:45',NULL),
-(6,'allocator','$2y$10$lUdIzhsDBatON8TqfR1fsOXnVHYsRpTj4eRf4OpXFuqApc0simRye','Lito Bautista','allocator@northpoint.test','EMP-006',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 00:31:45',0,NULL,NULL,NULL,'2026-11-30 00:31:45',NULL),
-(7,'salesrep','$2y$10$zYQJ5ysczzjMxjaU3evj2.YyDzEA3jPZsvDA.Uk.wEltcfAW/x8yq','Maria Santos','salesrep@northpoint.test','EMP-007',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 00:31:45',0,NULL,NULL,NULL,'2026-11-30 00:31:45',NULL),
-(8,'supervisor','$2y$10$OcSKTkvHeDW.pAwe2BzZlefUuTVdKiU0cxRb.t4FC1nAhEr5Pq6za','Fred Tan','supervisor@northpoint.test','EMP-008',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 00:31:45',0,NULL,NULL,NULL,'2026-11-30 00:31:45',NULL),
-(9,'cashier1','$2y$10$bEsPVM6yXxzrs8W8m.bSieFgDN9bYyvWQPr9X2apEmLFxwqUmlklC','Ella Ramos','cashier1@northpoint.test','EMP-009',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 00:31:45',0,NULL,NULL,NULL,'2026-11-30 00:31:45',NULL),
-(10,'glenn','$2y$10$sMu/5WVg7NT3YbMRBrfye.EvAXMIQ.DunnU/df0D4rkjKNzp9zn1i','Glenn Abad','glenn@northpoint.test','EMP-010',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 00:31:45',0,NULL,NULL,NULL,'2026-11-30 00:31:45',NULL),
-(11,'auditor','$2y$10$8QW3dnHwwFDGY2Oo/N5c4.uxs5.65cxBWP2qeczUKjfTvO0ctYcO.','Grace Uy','auditor@northpoint.test','EMP-011',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 00:31:45',0,NULL,NULL,NULL,'2026-11-30 00:31:45',NULL);
+(1,'admin','$2y$10$nGH.Q2.rUPTZOCSEosR3lOjbKQw1tg79GRKpLEkcoSnI5vX8AAZo.','System Administrator','admin@northpoint.test','EMP-001',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,1,'2026-11-30 21:52:10',0,NULL,NULL,NULL,'2026-11-30 21:52:10',NULL),
+(2,'accountant','$2y$10$vEVZT3dF/YFc/AwAuJ53nOeIN871M5SUmvqtCgmVODZBrylW3.qEq','Ana Cruz','accountant@northpoint.test','EMP-002',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 21:52:10',0,NULL,NULL,NULL,'2026-11-30 21:52:10',NULL),
+(3,'arclerk','$2y$10$MUZdEss1s40XYAfqpaNsaenKGXNyExm545GfGhtkGD74OAW63vkia','Ben Garcia','arclerk@northpoint.test','EMP-003',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 21:52:10',0,NULL,NULL,NULL,'2026-11-30 21:52:10',NULL),
+(4,'apclerk','$2y$10$aZBvx5KmhifM5d4ddj0pb.xpsR4nNq5Sh7i8JQHfHL96Ga84cbbgK','Carla Lim','apclerk@northpoint.test','EMP-004',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 21:52:10',0,NULL,NULL,NULL,'2026-11-30 21:52:10',NULL),
+(5,'invclerk','$2y$10$9nqTeoaGVIBcbH0HyHmhOudRm0D7T2paS4Mmr7lMYpYGtWqRD5H.6','Dan Villanueva','invclerk@northpoint.test','EMP-005',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 21:52:10',0,NULL,NULL,NULL,'2026-11-30 21:52:10',NULL),
+(6,'allocator','$2y$10$.9TvKQ5sSXN9JdJK04HV2O11ZhRW58EabISH8Pn628S/XyGELQU2C','Lito Bautista','allocator@northpoint.test','EMP-006',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 21:52:10',0,NULL,NULL,NULL,'2026-11-30 21:52:10',NULL),
+(7,'salesrep','$2y$10$lu1ynq7Jh4PLugoh2lcmhOV.hVikQYtEHcEfVv2kc1ATVppAfDACu','Maria Santos','salesrep@northpoint.test','EMP-007',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 21:52:10',0,NULL,NULL,NULL,'2026-11-30 21:52:10',NULL),
+(8,'supervisor','$2y$10$dmW3pm4eOtsJnlUnR0b8/Oq/87XV94Yyi6tpHOFLlpPW2X/Avu7kW','Fred Tan','supervisor@northpoint.test','EMP-008',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 21:52:10',0,NULL,NULL,NULL,'2026-11-30 21:52:10',NULL),
+(9,'cashier1','$2y$10$Y34BpMcH06pKu.kUuI0.2ujPWQKt9qY19hocJlYmNYxGdv5iKcjni','Ella Ramos','cashier1@northpoint.test','EMP-009',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 21:52:10',0,NULL,NULL,NULL,'2026-11-30 21:52:10',NULL),
+(10,'glenn','$2y$10$bAn17a5cywaBHP3XxdECoeueLebkaMG/afudeoooyN6uOXXiO/ZtG','Glenn Abad','glenn@northpoint.test','EMP-010',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 21:52:10',0,NULL,NULL,NULL,'2026-11-30 21:52:10',NULL),
+(11,'auditor','$2y$10$5KLPfHzSjgg0oEKnI4BaJeO4wDy.ZFMEiUZkltU1rtph.jk/EJ3IW','Grace Uy','auditor@northpoint.test','EMP-011',NULL,NULL,'active','approved','admin',NULL,NULL,NULL,0,0,'2026-11-30 21:52:10',0,NULL,NULL,NULL,'2026-11-30 21:52:10',NULL);
 
 -- roles (11 rows)
 INSERT INTO `roles` (`id`,`name`,`description`,`is_admin`,`is_system`,`all_sites`,`created_at`,`updated_at`) VALUES
-(1,'Administrator','Everything in every module, including user accounts, roles, page access, the closing date, and the audit trail.',1,1,1,'2026-11-30 00:31:44',NULL),
-(2,'Accountant','Chart of Accounts, Fixed Assets, Banking and reconciliation, the BIR Reports and Withholding Tax Table, all module reports, and the financial statements.',0,1,1,'2026-11-30 00:31:44',NULL),
-(3,'A/R Clerk','Customers module transactions and the Customer and Receivables reports.',0,1,1,'2026-11-30 00:31:44',NULL),
-(4,'A/P Clerk','Vendors module transactions, Pay Bills, advances to suppliers, the Vendors and Payables reports, and BIR Form 2307 for suppliers.',0,1,1,'2026-11-30 00:31:44',NULL),
-(5,'Inventory Clerk','Items, sites, receiving, adjustments, assembly builds, disassembly and processing orders, stock counts, and inventory quantity reports.',0,1,1,'2026-11-30 00:31:44',NULL),
-(6,'Sales Representative','Estimates, sales orders, and invoices, and the Sales reports.',0,1,1,'2026-11-30 00:31:44',NULL),
-(7,'Cashier','POS sales, returns, and cash drops at the assigned terminal only.',0,1,0,'2026-11-30 00:31:44',NULL),
-(8,'POS Supervisor','Everything a cashier can do, plus approving voids, refunds, price overrides, and large discounts, and running X- and Z-readings.',0,1,1,'2026-11-30 00:31:44',NULL),
-(9,'Allocation Officer','Supplier Allocation, the Supplier Items of each supplier, Pick-Up Supplier Items, the Crate Center and the crate and allocation reports.',0,1,1,'2026-11-30 00:31:44',NULL),
-(10,'Pick-Up Crew','The pick-ups assigned to them: weighing and dating the crates at the supplier and marking the pick-up complete.',0,1,1,'2026-11-30 00:31:44',NULL),
-(11,'Auditor','View-only access to all transactions, reports, and the audit trail. Cannot create or change anything.',0,1,1,'2026-11-30 00:31:44',NULL);
+(1,'Administrator','Everything in every module, including user accounts, roles, page access, the closing date, and the audit trail.',1,1,1,'2026-11-30 21:52:10',NULL),
+(2,'Accountant','Chart of Accounts, Fixed Assets, Banking and reconciliation, the BIR Reports and Withholding Tax Table, all module reports, and the financial statements.',0,1,1,'2026-11-30 21:52:10',NULL),
+(3,'A/R Clerk','Customers module transactions and the Customer and Receivables reports.',0,1,1,'2026-11-30 21:52:10',NULL),
+(4,'A/P Clerk','Vendors module transactions, Pay Bills, advances to suppliers, the Vendors and Payables reports, and BIR Form 2307 for suppliers.',0,1,1,'2026-11-30 21:52:10',NULL),
+(5,'Inventory Clerk','Items, sites, receiving, adjustments, assembly builds, disassembly and processing orders, stock counts, and inventory quantity reports.',0,1,1,'2026-11-30 21:52:10',NULL),
+(6,'Sales Representative','Estimates, sales orders, and invoices, and the Sales reports.',0,1,1,'2026-11-30 21:52:10',NULL),
+(7,'Cashier','POS sales, returns, and cash drops at the assigned terminal only.',0,1,0,'2026-11-30 21:52:10',NULL),
+(8,'POS Supervisor','Everything a cashier can do, plus approving voids, refunds, price overrides, and large discounts, and running X- and Z-readings.',0,1,1,'2026-11-30 21:52:10',NULL),
+(9,'Allocation Officer','Supplier Allocation, the Supplier Items of each supplier, Pick-Up Supplier Items, the Crate Center and the crate and allocation reports.',0,1,1,'2026-11-30 21:52:10',NULL),
+(10,'Pick-Up Crew','The pick-ups assigned to them: weighing and dating the crates at the supplier and marking the pick-up complete.',0,1,1,'2026-11-30 21:52:10',NULL),
+(11,'Auditor','View-only access to all transactions, reports, and the audit trail. Cannot create or change anything.',0,1,1,'2026-11-30 21:52:10',NULL);
 
 -- user_roles (11 rows)
 INSERT INTO `user_roles` (`user_id`,`role_id`) VALUES
@@ -3354,12 +3355,12 @@ INSERT INTO `role_special_permissions` (`role_id`,`perm_key`,`perm_value`) VALUE
 
 -- audit_trail (6 rows)
 INSERT INTO `audit_trail` (`id`,`created_at`,`user_id`,`username`,`user_roles`,`ip_address`,`workstation`,`site_id`,`terminal_id`,`module`,`page_key`,`action`,`record_type`,`record_id`,`record_ref`,`amount`,`changes`,`snapshot`,`reason`,`approved_by`) VALUES
-(1,'2026-11-30 00:31:45',NULL,NULL,NULL,'cli','CLI',NULL,NULL,'cust','coa.lists','create','customer',1,'Maria Santos',NULL,NULL,NULL,'The employee as a customer, for the shortages charged to Maria Santos (Sales representative)',NULL),
-(2,'2026-11-30 00:31:45',NULL,NULL,NULL,'cli','CLI',NULL,NULL,'cust','coa.lists','create','customer',2,'Jose Reyes',NULL,NULL,NULL,'The employee as a customer, for the shortages charged to Jose Reyes (Sales representative)',NULL),
-(3,'2026-11-30 00:31:45',NULL,NULL,NULL,'cli','CLI',NULL,NULL,'cust','coa.lists','create','customer',3,'Rico Mendoza',NULL,NULL,NULL,'The employee as a customer, for the shortages charged to Rico Mendoza (Van salesman)',NULL),
-(4,'2026-11-30 00:31:45',NULL,NULL,NULL,'cli','CLI',NULL,NULL,'cust','coa.lists','create','customer',4,'Arnel Cruz',NULL,NULL,NULL,'The employee as a customer, for the shortages charged to Arnel Cruz (Van salesman)',NULL),
-(5,'2026-11-30 00:31:45',NULL,NULL,NULL,'cli','CLI',NULL,NULL,'cust','coa.lists','create','customer',5,'Ella Ramos',NULL,NULL,NULL,'The employee as a customer, for the shortages charged to Ella Ramos (Cashier)',NULL),
-(6,'2026-11-30 00:31:45',1,'admin','Administrator','cli','CLI',NULL,NULL,'admin','admin.multi_company','multi_company_setup','company',1,'Your Company Name',NULL,NULL,NULL,'Registered as Company 1 of the platform. Company Owner: admin. Super Admin: superadmin.',NULL);
+(1,'2026-11-30 21:52:10',NULL,NULL,NULL,'cli','CLI',NULL,NULL,'cust','coa.lists','create','customer',1,'Maria Santos',NULL,NULL,NULL,'The employee as a customer, for the shortages charged to Maria Santos (Sales representative)',NULL),
+(2,'2026-11-30 21:52:10',NULL,NULL,NULL,'cli','CLI',NULL,NULL,'cust','coa.lists','create','customer',2,'Jose Reyes',NULL,NULL,NULL,'The employee as a customer, for the shortages charged to Jose Reyes (Sales representative)',NULL),
+(3,'2026-11-30 21:52:10',NULL,NULL,NULL,'cli','CLI',NULL,NULL,'cust','coa.lists','create','customer',3,'Rico Mendoza',NULL,NULL,NULL,'The employee as a customer, for the shortages charged to Rico Mendoza (Van salesman)',NULL),
+(4,'2026-11-30 21:52:10',NULL,NULL,NULL,'cli','CLI',NULL,NULL,'cust','coa.lists','create','customer',4,'Arnel Cruz',NULL,NULL,NULL,'The employee as a customer, for the shortages charged to Arnel Cruz (Van salesman)',NULL),
+(5,'2026-11-30 21:52:10',NULL,NULL,NULL,'cli','CLI',NULL,NULL,'cust','coa.lists','create','customer',5,'Ella Ramos',NULL,NULL,NULL,'The employee as a customer, for the shortages charged to Ella Ramos (Cashier)',NULL),
+(6,'2026-11-30 21:52:11',1,'admin','Administrator','cli','CLI',NULL,NULL,'admin','admin.multi_company','multi_company_setup','company',1,'Your Company Name',NULL,NULL,NULL,'Registered as Company 1 of the platform. Company Owner: admin. Super Admin: superadmin.',NULL);
 
 -- sequences (32 rows)
 INSERT INTO `sequences` (`seq_key`,`prefix`,`next_no`,`pad`) VALUES
@@ -3398,83 +3399,83 @@ INSERT INTO `sequences` (`seq_key`,`prefix`,`next_no`,`pad`) VALUES
 
 -- accounts (77 rows)
 INSERT INTO `accounts` (`id`,`code`,`name`,`account_type`,`category`,`normal_balance`,`parent_id`,`description`,`bank_account_no`,`with_sl`,`is_active`,`is_system`,`created_at`,`updated_at`) VALUES
-(1,'1000','Cash','Bank','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(2,'1001','Cash on Hand - Store Registers','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(3,'1005','Petty Cash Fund','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(4,'1006','Revolving Fund','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(5,'1010','Cash in Bank - BDO Checking','Bank','Asset','Debit',1,NULL,'0012-3456-7890',0,1,0,'2026-11-30 00:31:44',NULL),
-(6,'1020','Cash in Bank - BPI Savings','Bank','Asset','Debit',1,NULL,'1234-5678-90',0,1,0,'2026-11-30 00:31:44',NULL),
-(7,'1025','Cash in Bank - Metrobank','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(8,'1030','Cash in Bank - EastWest','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(9,'1035','Cash in Bank - GoTyme Bank','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(10,'1040','Cash in Bank - BOC','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(11,'1050','Undeposited Funds','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,1,'2026-11-30 00:31:44',NULL),
-(12,'1060','Card Clearing','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(13,'1065','E-wallet Clearing','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(14,'1070','P.O. Card Clearing','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(15,'1100','Accounts Receivable','Accounts Receivable','Asset','Debit',NULL,NULL,NULL,0,1,1,'2026-11-30 00:31:44',NULL),
-(16,'1120','Shortage Receivable - Employees','Accounts Receivable','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(17,'1150','Allowance for Doubtful Accounts','Other Current Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(18,'1200','Inventory','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,1,'2026-11-30 00:31:44',NULL),
-(19,'1300','Input Tax','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,1,'2026-11-30 00:31:44',NULL),
-(20,'1310','Creditable Withholding Tax','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(21,'1315','Creditable VAT Withheld','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(22,'1400','Prepaid Expenses','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(23,'1410','Advances to Suppliers','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(24,'1500','Land','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(25,'1510','Building','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(26,'1515','Accumulated Depreciation - Building','Fixed Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(27,'1520','Machinery and Equipment','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(28,'1525','Accumulated Depreciation - Machinery','Fixed Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(29,'1530','Transportation Equipment','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(30,'1535','Accumulated Depreciation - Transportation','Fixed Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(31,'1540','Furniture and Fixtures','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(32,'1545','Accumulated Depreciation - Furniture','Fixed Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(33,'1550','Computer and POS Equipment','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(34,'1555','Accumulated Depreciation - Computer and POS','Fixed Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(35,'1600','Security Deposits','Other Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(36,'2000','Accounts Payable','Accounts Payable','Liability','Credit',NULL,NULL,NULL,0,1,1,'2026-11-30 00:31:44',NULL),
-(37,'2050','Company Credit Card','Credit Card','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(38,'2100','Output Tax','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,1,'2026-11-30 00:31:44',NULL),
-(39,'2110','Withholding Tax Payable','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(40,'2115','VAT Withheld Payable','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(41,'2120','Gift Vouchers Outstanding','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(42,'2130','Customer Deposits','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(43,'2200','Accrued Expenses','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(44,'2500','Loans Payable','Long Term Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(45,'3000','Owner\'s Capital','Equity','Equity','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(46,'3100','Owner\'s Drawings','Equity','Equity','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(47,'3200','Retained Earnings','Equity','Equity','Credit',NULL,NULL,NULL,0,1,1,'2026-11-30 00:31:44',NULL),
-(48,'3900','Opening Balance Equity','Equity','Equity','Credit',NULL,NULL,NULL,0,1,1,'2026-11-30 00:31:44',NULL),
-(49,'4000','Sales','Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(50,'4010','Service Income','Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(51,'4020','Delivery Income','Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(52,'4050','Sales Returns and Allowances','Income','Income','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(53,'4060','Sales Discounts','Income','Income','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(54,'4070','Item Group Price Variance','Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(55,'4110','Reimbursable Expense Income','Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(56,'4100','Finance Charge Income','Other Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(57,'4200','Interest Income','Other Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(58,'4300','Gain (Loss) on Disposal of Assets','Other Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(59,'5000','Cost of Goods Sold','Cost of Goods Sold','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(60,'5050','Purchase Discounts','Cost of Goods Sold','Expense','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(61,'5100','Inventory Adjustments and Shrinkage','Cost of Goods Sold','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(62,'5200','Direct Labor Absorbed','Cost of Goods Sold','Expense','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(63,'6000','Salaries and Wages','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(64,'6010','Rent Expense','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(65,'6020','Utilities Expense','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(66,'6030','Repairs and Maintenance','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(67,'6040','Office Supplies Expense','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(68,'6050','Fuel and Oil','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(69,'6060','Meals and Representation','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(70,'6070','Professional Fees','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(71,'6080','Bank and Merchant Charges','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(72,'6090','Depreciation Expense','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(73,'6100','Freight and Delivery','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(74,'6110','Purchases - Non-inventory','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(75,'6200','Cash Over and Short','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(76,'6900','Miscellaneous Expense','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL),
-(77,'7000','Interest Expense','Other Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 00:31:44',NULL);
+(1,'1000','Cash','Bank','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(2,'1001','Cash on Hand - Store Registers','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(3,'1005','Petty Cash Fund','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(4,'1006','Revolving Fund','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(5,'1010','Cash in Bank - BDO Checking','Bank','Asset','Debit',1,NULL,'0012-3456-7890',0,1,0,'2026-11-30 21:52:10',NULL),
+(6,'1020','Cash in Bank - BPI Savings','Bank','Asset','Debit',1,NULL,'1234-5678-90',0,1,0,'2026-11-30 21:52:10',NULL),
+(7,'1025','Cash in Bank - Metrobank','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(8,'1030','Cash in Bank - EastWest','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(9,'1035','Cash in Bank - GoTyme Bank','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(10,'1040','Cash in Bank - BOC','Bank','Asset','Debit',1,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(11,'1050','Undeposited Funds','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,1,'2026-11-30 21:52:10',NULL),
+(12,'1060','Card Clearing','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(13,'1065','E-wallet Clearing','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(14,'1070','P.O. Card Clearing','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(15,'1100','Accounts Receivable','Accounts Receivable','Asset','Debit',NULL,NULL,NULL,0,1,1,'2026-11-30 21:52:10',NULL),
+(16,'1120','Shortage Receivable - Employees','Accounts Receivable','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(17,'1150','Allowance for Doubtful Accounts','Other Current Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(18,'1200','Inventory','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,1,'2026-11-30 21:52:10',NULL),
+(19,'1300','Input Tax','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,1,'2026-11-30 21:52:10',NULL),
+(20,'1310','Creditable Withholding Tax','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(21,'1315','Creditable VAT Withheld','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(22,'1400','Prepaid Expenses','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(23,'1410','Advances to Suppliers','Other Current Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(24,'1500','Land','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(25,'1510','Building','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(26,'1515','Accumulated Depreciation - Building','Fixed Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(27,'1520','Machinery and Equipment','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(28,'1525','Accumulated Depreciation - Machinery','Fixed Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(29,'1530','Transportation Equipment','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(30,'1535','Accumulated Depreciation - Transportation','Fixed Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(31,'1540','Furniture and Fixtures','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(32,'1545','Accumulated Depreciation - Furniture','Fixed Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(33,'1550','Computer and POS Equipment','Fixed Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(34,'1555','Accumulated Depreciation - Computer and POS','Fixed Asset','Asset','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(35,'1600','Security Deposits','Other Asset','Asset','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(36,'2000','Accounts Payable','Accounts Payable','Liability','Credit',NULL,NULL,NULL,0,1,1,'2026-11-30 21:52:10',NULL),
+(37,'2050','Company Credit Card','Credit Card','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(38,'2100','Output Tax','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,1,'2026-11-30 21:52:10',NULL),
+(39,'2110','Withholding Tax Payable','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(40,'2115','VAT Withheld Payable','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(41,'2120','Gift Vouchers Outstanding','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(42,'2130','Customer Deposits','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(43,'2200','Accrued Expenses','Other Current Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(44,'2500','Loans Payable','Long Term Liability','Liability','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(45,'3000','Owner\'s Capital','Equity','Equity','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(46,'3100','Owner\'s Drawings','Equity','Equity','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(47,'3200','Retained Earnings','Equity','Equity','Credit',NULL,NULL,NULL,0,1,1,'2026-11-30 21:52:10',NULL),
+(48,'3900','Opening Balance Equity','Equity','Equity','Credit',NULL,NULL,NULL,0,1,1,'2026-11-30 21:52:10',NULL),
+(49,'4000','Sales','Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(50,'4010','Service Income','Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(51,'4020','Delivery Income','Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(52,'4050','Sales Returns and Allowances','Income','Income','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(53,'4060','Sales Discounts','Income','Income','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(54,'4070','Item Group Price Variance','Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(55,'4110','Reimbursable Expense Income','Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(56,'4100','Finance Charge Income','Other Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(57,'4200','Interest Income','Other Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(58,'4300','Gain (Loss) on Disposal of Assets','Other Income','Income','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(59,'5000','Cost of Goods Sold','Cost of Goods Sold','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(60,'5050','Purchase Discounts','Cost of Goods Sold','Expense','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(61,'5100','Inventory Adjustments and Shrinkage','Cost of Goods Sold','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(62,'5200','Direct Labor Absorbed','Cost of Goods Sold','Expense','Credit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(63,'6000','Salaries and Wages','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(64,'6010','Rent Expense','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(65,'6020','Utilities Expense','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(66,'6030','Repairs and Maintenance','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(67,'6040','Office Supplies Expense','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(68,'6050','Fuel and Oil','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(69,'6060','Meals and Representation','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(70,'6070','Professional Fees','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(71,'6080','Bank and Merchant Charges','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(72,'6090','Depreciation Expense','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(73,'6100','Freight and Delivery','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(74,'6110','Purchases - Non-inventory','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(75,'6200','Cash Over and Short','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(76,'6900','Miscellaneous Expense','Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL),
+(77,'7000','Interest Expense','Other Expense','Expense','Debit',NULL,NULL,NULL,0,1,0,'2026-11-30 21:52:10',NULL);
 
 -- default_accounts (33 rows)
 INSERT INTO `default_accounts` (`setting_key`,`label`,`module`,`account_id`) VALUES
@@ -3591,16 +3592,17 @@ INSERT INTO `item_categories` (`id`,`name`) VALUES
 (7,'Services'),
 (8,'Charges');
 
--- uom_sets (6 rows)
+-- uom_sets (7 rows)
 INSERT INTO `uom_sets` (`id`,`name`,`uom_kind`,`base_unit`,`is_active`,`created_at`,`updated_at`) VALUES
-(1,'Kilos and crates','weight','kg',1,'2026-11-30 00:31:44',NULL),
-(2,'Packs and crates','count','pack',1,'2026-11-30 00:31:44',NULL),
-(3,'Kilos','weight','kg',1,'2026-11-30 00:31:44',NULL),
-(4,'Piece','count','pc',1,'2026-11-30 00:31:44',NULL),
-(5,'Volume (L)','volume','L',1,'2026-11-30 00:31:44',NULL),
-(6,'Time (hour)','time','hr',1,'2026-11-30 00:31:44',NULL);
+(1,'Kilos and crates','weight','kg',1,'2026-11-30 21:52:10',NULL),
+(2,'Packs and crates','count','pack',1,'2026-11-30 21:52:10',NULL),
+(3,'Kilos','weight','kg',1,'2026-11-30 21:52:10',NULL),
+(4,'Piece','count','pc',1,'2026-11-30 21:52:10',NULL),
+(5,'Volume (L)','volume','L',1,'2026-11-30 21:52:10',NULL),
+(6,'Time (hour)','time','hr',1,'2026-11-30 21:52:10',NULL),
+(7,'Kilos and sacks','weight','kg',1,'2026-11-30 21:52:10',NULL);
 
--- uom_units (17 rows)
+-- uom_units (19 rows)
 INSERT INTO `uom_units` (`id`,`set_id`,`code`,`name`,`factor`,`is_base`,`is_sales_default`,`is_purchase_default`,`sort_order`,`is_variable`) VALUES
 (1,1,'kg','Kilogram','1.000000',1,1,0,0,0),
 (2,1,'CRT','Crate (weight varies)','1.000000',0,0,1,1,1),
@@ -3618,13 +3620,15 @@ INSERT INTO `uom_units` (`id`,`set_id`,`code`,`name`,`factor`,`is_base`,`is_sale
 (14,5,'gal','Gallon (3.785 L)','3.785000',0,0,0,2,0),
 (15,6,'hr','Hour','1.000000',1,1,1,0,0),
 (16,6,'day','Day (8 hours)','8.000000',0,0,0,1,0),
-(17,6,'wk','Week (40 hours)','40.000000',0,0,0,2,0);
+(17,6,'wk','Week (40 hours)','40.000000',0,0,0,2,0),
+(18,7,'kg','Kilogram','1.000000',1,1,0,0,0),
+(19,7,'SCK','Sack (weight varies)','1.000000',0,0,1,1,1);
 
 -- withholding_taxes (3 rows)
 INSERT INTO `withholding_taxes` (`id`,`code`,`atc`,`name`,`tax_kind`,`rate`,`base_type`,`applies_to`,`payable_account_id`,`receivable_account_id`,`description`,`sort_order`,`is_active`,`created_at`,`updated_at`) VALUES
-(1,'WT-GOODS','WC158','WT on Goods','income','1.0000','net_of_vat','both',NULL,NULL,'Goods bought from regular suppliers by government payors and top withholding agents (RR 11-2018)',10,1,'2026-11-30 00:31:44',NULL),
-(2,'WT-SERVICES','WC160','WT on Services','income','2.0000','net_of_vat','both',NULL,NULL,'Services bought from regular suppliers by government payors and top withholding agents (RR 11-2018)',20,1,'2026-11-30 00:31:44',NULL),
-(3,'WT-VAT','WV010','WT on VAT','vat','5.0000','net_of_vat','both',NULL,NULL,'Creditable VAT withheld by government buyers on VATable purchases (5% of the VAT-exclusive payment)',30,1,'2026-11-30 00:31:44',NULL);
+(1,'WT-GOODS','WC158','WT on Goods','income','1.0000','net_of_vat','both',NULL,NULL,'Goods bought from regular suppliers by government payors and top withholding agents (RR 11-2018)',10,1,'2026-11-30 21:52:10',NULL),
+(2,'WT-SERVICES','WC160','WT on Services','income','2.0000','net_of_vat','both',NULL,NULL,'Services bought from regular suppliers by government payors and top withholding agents (RR 11-2018)',20,1,'2026-11-30 21:52:10',NULL),
+(3,'WT-VAT','WV010','WT on VAT','vat','5.0000','net_of_vat','both',NULL,NULL,'Creditable VAT withheld by government buyers on VATable purchases (5% of the VAT-exclusive payment)',30,1,'2026-11-30 21:52:10',NULL);
 
 -- asset_categories (6 rows)
 INSERT INTO `asset_categories` (`id`,`name`,`asset_account_id`,`accum_dep_account_id`,`dep_expense_account_id`,`default_method`,`default_life_years`,`is_active`) VALUES
@@ -3657,12 +3661,12 @@ INSERT INTO `user_terminals` (`user_id`,`terminal_id`) VALUES
 
 -- community_channels (6 rows)
 INSERT INTO `community_channels` (`id`,`slug`,`name`,`description`,`kind`,`post_policy`,`is_restricted`,`is_archived`,`sort_order`,`created_by`,`created_at`,`updated_at`) VALUES
-(1,'general','General Discussion','Everyday conversations and community interactions.','chat','everyone',0,0,10,NULL,'2026-11-30 00:31:45',NULL),
-(2,'questions','Questions and Inquiries','General questions that need answers.','chat','everyone',0,0,20,NULL,'2026-11-30 00:31:45',NULL),
-(3,'help','Help and Support','Help with the system, your account or a technical problem.','chat','everyone',0,0,30,NULL,'2026-11-30 00:31:45',NULL),
-(4,'announcements','Announcements','Important updates from the administrators.','announcement','moderators',0,0,40,NULL,'2026-11-30 00:31:45',NULL),
-(5,'suggestions','Suggestions and Feedback','Recommendations and requests for improvement.','chat','everyone',0,0,50,NULL,'2026-11-30 00:31:45',NULL),
-(6,'concerns','Community Concerns','Questions and concerns that can be discussed openly.','chat','everyone',0,0,60,NULL,'2026-11-30 00:31:45',NULL);
+(1,'general','General Discussion','Everyday conversations and community interactions.','chat','everyone',0,0,10,NULL,'2026-11-30 21:52:10',NULL),
+(2,'questions','Questions and Inquiries','General questions that need answers.','chat','everyone',0,0,20,NULL,'2026-11-30 21:52:10',NULL),
+(3,'help','Help and Support','Help with the system, your account or a technical problem.','chat','everyone',0,0,30,NULL,'2026-11-30 21:52:10',NULL),
+(4,'announcements','Announcements','Important updates from the administrators.','announcement','moderators',0,0,40,NULL,'2026-11-30 21:52:10',NULL),
+(5,'suggestions','Suggestions and Feedback','Recommendations and requests for improvement.','chat','everyone',0,0,50,NULL,'2026-11-30 21:52:10',NULL),
+(6,'concerns','Community Concerns','Questions and concerns that can be discussed openly.','chat','everyone',0,0,60,NULL,'2026-11-30 21:52:10',NULL);
 
 -- community_inquiry_categories (6 rows)
 INSERT INTO `community_inquiry_categories` (`id`,`name`,`description`,`sort_order`,`is_active`) VALUES
@@ -3889,37 +3893,37 @@ CREATE TABLE IF NOT EXISTS registration_attempts (
 
 -- super_admins (1 rows)
 INSERT INTO `super_admins` (`id`,`username`,`password_hash`,`full_name`,`email`,`status`,`must_change_password`,`password_changed_at`,`failed_attempts`,`last_login_at`,`last_login_ip`,`created_by`,`created_at`) VALUES
-(1,'superadmin','$2y$10$ABEekqaB2NiVsyPDhYsaAOhLen/pk1RGIU9jXl4Zz.eGqG8JypX6q','Platform Super Admin','superadmin@local.test','active',0,'2026-11-30 00:31:45',0,NULL,NULL,NULL,'2026-11-30 00:31:45');
+(1,'superadmin','$2y$10$nexI9xJSbd9l4FpSX7y8C.mDfcaCXFs4brENHfW01XHiImAQ/z4kK','Platform Super Admin','superadmin@local.test','active',0,'2026-11-30 21:52:11',0,NULL,NULL,NULL,'2026-11-30 21:52:11');
 
 -- companies (1 rows)
 INSERT INTO `companies` (`id`,`name`,`address`,`contact_person`,`phone`,`email`,`tin`,`status`,`owner_user_id`,`require_approval`,`join_role_id`,`template_company_id`,`notes`,`last_error`,`created_by`,`created_at`,`activated_at`,`deactivated_at`,`updated_at`) VALUES
-(1,'Your Company Name','Company address','System Administrator',NULL,NULL,NULL,'active',1,1,NULL,NULL,'The original database, registered as Company 1',NULL,NULL,'2026-11-30 00:31:45','2026-11-30 00:31:45',NULL,NULL);
+(1,'Your Company Name','Company address','System Administrator',NULL,NULL,NULL,'active',1,1,NULL,NULL,'The original database, registered as Company 1',NULL,NULL,'2026-11-30 21:52:11','2026-11-30 21:52:11',NULL,NULL);
 
 -- company_databases (1 rows)
 INSERT INTO `company_databases` (`company_id`,`db_name`,`is_primary`,`created_by_platform`,`table_count`,`triggers_ok`,`created_at`,`verified_at`) VALUES
-(1,'gsmart_distribution',1,0,114,1,'2026-11-30 00:31:45','2026-11-30 00:31:45');
+(1,'gsmart_distribution',1,0,114,1,'2026-11-30 21:52:11','2026-11-30 21:52:11');
 
 -- company_codes (1 rows)
 INSERT INTO `company_codes` (`id`,`company_id`,`code`,`status`,`expires_at`,`created_by`,`created_at`,`retired_at`) VALUES
-(1,1,'YCNERUF9','active',NULL,'setup:admin','2026-11-30 00:31:45',NULL);
+(1,1,'YCNPR2ZR','active',NULL,'setup:admin','2026-11-30 21:52:11',NULL);
 
 -- user_company_memberships (11 rows)
 INSERT INTO `user_company_memberships` (`id`,`company_id`,`company_user_id`,`username`,`full_name`,`email`,`status`,`created_via`,`joined_at`,`updated_at`) VALUES
-(1,1,1,'admin','System Administrator','admin@northpoint.test','active','admin','2026-11-30 00:31:44','2026-11-30 00:31:45'),
-(2,1,2,'accountant','Ana Cruz','accountant@northpoint.test','active','admin','2026-11-30 00:31:45','2026-11-30 00:31:45'),
-(3,1,3,'arclerk','Ben Garcia','arclerk@northpoint.test','active','admin','2026-11-30 00:31:45','2026-11-30 00:31:45'),
-(4,1,4,'apclerk','Carla Lim','apclerk@northpoint.test','active','admin','2026-11-30 00:31:45','2026-11-30 00:31:45'),
-(5,1,5,'invclerk','Dan Villanueva','invclerk@northpoint.test','active','admin','2026-11-30 00:31:45','2026-11-30 00:31:45'),
-(6,1,6,'allocator','Lito Bautista','allocator@northpoint.test','active','admin','2026-11-30 00:31:45','2026-11-30 00:31:45'),
-(7,1,7,'salesrep','Maria Santos','salesrep@northpoint.test','active','admin','2026-11-30 00:31:45','2026-11-30 00:31:45'),
-(8,1,8,'supervisor','Fred Tan','supervisor@northpoint.test','active','admin','2026-11-30 00:31:45','2026-11-30 00:31:45'),
-(9,1,9,'cashier1','Ella Ramos','cashier1@northpoint.test','active','admin','2026-11-30 00:31:45','2026-11-30 00:31:45'),
-(10,1,10,'glenn','Glenn Abad','glenn@northpoint.test','active','admin','2026-11-30 00:31:45','2026-11-30 00:31:45'),
-(11,1,11,'auditor','Grace Uy','auditor@northpoint.test','active','admin','2026-11-30 00:31:45','2026-11-30 00:31:45');
+(1,1,1,'admin','System Administrator','admin@northpoint.test','active','admin','2026-11-30 21:52:10','2026-11-30 21:52:11'),
+(2,1,2,'accountant','Ana Cruz','accountant@northpoint.test','active','admin','2026-11-30 21:52:10','2026-11-30 21:52:11'),
+(3,1,3,'arclerk','Ben Garcia','arclerk@northpoint.test','active','admin','2026-11-30 21:52:10','2026-11-30 21:52:11'),
+(4,1,4,'apclerk','Carla Lim','apclerk@northpoint.test','active','admin','2026-11-30 21:52:10','2026-11-30 21:52:11'),
+(5,1,5,'invclerk','Dan Villanueva','invclerk@northpoint.test','active','admin','2026-11-30 21:52:10','2026-11-30 21:52:11'),
+(6,1,6,'allocator','Lito Bautista','allocator@northpoint.test','active','admin','2026-11-30 21:52:10','2026-11-30 21:52:11'),
+(7,1,7,'salesrep','Maria Santos','salesrep@northpoint.test','active','admin','2026-11-30 21:52:10','2026-11-30 21:52:11'),
+(8,1,8,'supervisor','Fred Tan','supervisor@northpoint.test','active','admin','2026-11-30 21:52:10','2026-11-30 21:52:11'),
+(9,1,9,'cashier1','Ella Ramos','cashier1@northpoint.test','active','admin','2026-11-30 21:52:10','2026-11-30 21:52:11'),
+(10,1,10,'glenn','Glenn Abad','glenn@northpoint.test','active','admin','2026-11-30 21:52:10','2026-11-30 21:52:11'),
+(11,1,11,'auditor','Grace Uy','auditor@northpoint.test','active','admin','2026-11-30 21:52:10','2026-11-30 21:52:11');
 
 -- platform_audit (1 rows)
 INSERT INTO `platform_audit` (`id`,`created_at`,`actor_type`,`actor_id`,`actor_name`,`company_id`,`action`,`details`,`ip_address`) VALUES
-(1,'2026-11-30 00:31:45','user',1,'admin',1,'platform_setup','The existing database was registered as Company 1 (Your Company Name); owner admin; Super Admin superadmin created','cli');
+(1,'2026-11-30 21:52:11','user',1,'admin',1,'platform_setup','The existing database was registered as Company 1 (Your Company Name); owner admin; Super Admin superadmin created','cli');
 
 -- platform_settings (1 rows)
 INSERT INTO `platform_settings` (`setting_key`,`setting_value`) VALUES

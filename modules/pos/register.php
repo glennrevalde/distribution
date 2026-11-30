@@ -888,8 +888,8 @@ if ($fbMode) {
       const lotLine = c.lot ? `<div class="small pos-lot lot-${lot ? lot.status : 'ok'}"><i class="bi bi-calendar2-week"></i> ${esc(lot ? lotText(lot) : c.lot.replace('|', ' / '))}</div>` : ((it.lots || []).length ? '<div class="small text-muted pos-lot">Oldest dates first</div>' : '');
       const crateList = c.crates || [];
       const crateLine = crateList.length
-        ? `<button type="button" class="pos-crates" data-crates title="Change the crates of this line"><i class="bi bi-boxes"></i> ${crateList.length === 1 ? 'Crate ' + esc(crateList[0].no || '') : crateList.length + ' crates'}, ${fmtQty(r4(c.qty))} ${esc(it.crate ? it.crate.base : '')}</button>`
-        : (it.crate && (it.crates || []).length ? `<button type="button" class="pos-crates is-loose" data-crates title="Sell this line from a crate">Loose, ${fmtQty(num(it.loose))} ${esc(it.crate.base)} loose here</button>` : '');
+        ? `<button type="button" class="pos-crates" data-crates title="Change the ${esc(cw(it, true).toLowerCase())} of this line"><i class="bi bi-boxes"></i> ${crateList.length === 1 ? esc(cw(it)) + ' ' + esc(crateList[0].no || '') : crateList.length + ' ' + esc(cw(it, true).toLowerCase())}, ${fmtQty(r4(c.qty))} ${esc(it.crate ? it.crate.base : '')}</button>`
+        : (it.crate && (it.crates || []).length ? `<button type="button" class="pos-crates is-loose" data-crates title="Sell this line from a ${esc(cw(it).toLowerCase())}">Loose, ${fmtQty(num(it.loose))} ${esc(it.crate.base)} loose here</button>` : '');
       tr.innerHTML = `<td><div class="fw-semibold">${esc(it.name)}</div><div class="small text-muted">${esc(it.code)}${lot ? ', stock ' + lot.qty : (it.stock !== null ? ', stock ' + it.stock : '')}</div>${lotLine}${crateLine}</td>
         <td><input class="form-control form-control-sm text-end${crateList.length ? ' qty-from-crates' : ''}" data-k="qty" value="${c.qty}"${crateList.length ? ' readonly title="The total of the crates: press the crates to change"' : ''}></td>
         <td>${uomCell}</td>
@@ -956,11 +956,13 @@ if ($fbMode) {
   const crateUse = (exceptLine) => { const u = {}; cart.forEach((c) => { if (c === exceptLine) return; (c.crates || []).forEach((x) => { u[x.id] = (u[x.id] || 0) + num(x.qty); }); }); return u; };
   const cratesLeft = (it, exceptLine) => { const u = crateUse(exceptLine); return (it.crates || []).map((c) => Object.assign({}, c, { qty: r4(num(c.qty) - (u[c.id] || 0)) })).filter((c) => c.qty > 0.00005); };
   const baseUnitOf = (it) => (it.units || []).find((u) => u.base) || null;
+  // v14: what the item's container is called: Crate / Crates, Sack / Sacks
+  function cw(it, plural) { const c = it && it.crate; return plural ? ((c && c.many) || 'Crates') : ((c && c.one) || 'Crate'); }
   function openCrates(it, line, need) {
     if (!window.CrateWindow) { alert('The crate window is still loading. Try again in a moment.'); return; }
     const crateUnit = it.crate ? String(it.crate.unit_id) : '';
     const whole = line ? String(line.uom || '') === crateUnit : !!((it.units || []).find((u) => u.sd && u.v));
-    window.CrateWindow.open({ dir: 'out', title: it.code + ' ' + it.name, base: it.crate.base,
+    window.CrateWindow.open({ dir: 'out', title: it.code + ' ' + it.name, base: it.crate.base, one: it.crate.one, many: it.crate.many,
       sub: whole ? 'Choose the crates sold.' : 'Choose the crate the ' + it.crate.base + ' come from; what is left stays in the crate.',
       whole, crates: cratesLeft(it, line), loose: it.loose, value: line ? JSON.stringify(line.crates || []) : '', need: need,
       onSave: (list, tot) => {

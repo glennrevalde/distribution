@@ -206,6 +206,8 @@ function seed_master_data(): void
         ['Piece', 'count', 'pc', 'pc', [['pc', 'Piece', 1, 'S'], ['dz', 'Dozen (12 pieces)', 12, ''], ['bundle', 'Bundle of 100', 100, 'P']]],
         ['Volume (L)', 'volume', 'L', 'L', [['L', 'Liter', 1, 'SP'], ['mL', 'Milliliter', 0.001, ''], ['gal', 'Gallon (3.785 L)', 3.785, '']]],
         ['Time (hour)', 'time', 'hr', 'hr', [['hr', 'Hour', 1, 'SP'], ['day', 'Day (8 hours)', 8, ''], ['wk', 'Week (40 hours)', 40, '']]],
+        // v14: sacks whose kilos differ from sack to sack, kept and followed like the crates
+        ['Kilos and sacks', 'weight', 'kg', 'sack_kg', [['kg', 'Kilogram', 1, 'S'], ['SCK', 'Sack (weight varies)', 1, 'PV']]],
     ] as [$sName, $kind, $baseUnit, $key, $units]) {
         $sid = DB::insert('uom_sets', ['name' => $sName, 'uom_kind' => $kind, 'base_unit' => $baseUnit, 'is_active' => 1]);
         $uomSets[$key] = $sid;

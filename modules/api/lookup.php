@@ -90,6 +90,8 @@ switch ($what) {
             $e = (int)$r['track_expiry'] === 1 ? ($exp[$k] ?? null) : null;
             $out[] = ['item_id' => (int)$r['item_id'], 'site_id' => (int)$r['site_id'], 'code' => (string)$r['code'], 'name' => (string)$r['name'], 'unit' => (string)$r['unit'],
                 'on_hand' => $onHand, 'crates' => (int)($crates[$k]['n'] ?? 0), 'in_crates' => $inCrates, 'loose' => round(max(0.0, $onHand - $inCrates), 4),
+                // v14: what the containers are called (Crate / Sack)
+                'one' => isset($crates[$k]) ? Crates::word((int)$r['item_id']) : '', 'many' => isset($crates[$k]) ? Crates::word((int)$r['item_id'], true) : '',
                 'exp' => $e, 'days' => Lots::daysLeft($e), 'status' => $e ? Lots::status($e) : '', 'dated' => $lotsOn && (int)$r['track_expiry'] === 1];
         }
         json_out(['rows' => $out, 'more' => $more, 'lots' => $lotsOn]);

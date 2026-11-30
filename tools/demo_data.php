@@ -990,6 +990,39 @@ function load_demo_data(): void
         Auth::actAs($admin);
     }
 
+    // ---------------------------------------------------------------- v14: chicken feet frozen in sacks (U/M set Kilos and sacks)
+    // The kilos differ from sack to sack: each sack is received with its own number, weight and dates and followed in
+    // the Crate Center like a crate. Six sacks come into the Naga Cold Storage today and two go out to the Naga Outlet,
+    // which sells them whole or by the kilo.
+    $sackSet = (int)DB::value("SELECT id FROM uom_sets WHERE name = 'Kilos and sacks'");
+    if ($sackSet) {
+        $fet = DB::insert('items', ['item_type' => 'inventory', 'code' => 'FET-SK', 'barcode' => '4809001000141', 'name' => 'Chicken Feet, Frozen, Sack',
+            'description' => 'Chicken feet, frozen, in sacks', 'purchase_description' => 'Chicken feet in sacks', 'cost' => 55, 'sales_price' => 85,
+            'reorder_point' => 50, 'max_stock' => 500, 'category_id' => demo_id('item_categories', 'name', 'Offal and By-products'),
+            'preferred_vendor_id' => $vend('Northfield Poultry Corp.'), 'unit' => 'kg', 'uom_set_id' => $sackSet, 'income_account_id' => $acct('4000'),
+            'cogs_account_id' => $acct('5000'), 'asset_account_id' => $acct('1200'), 'tax_code_id' => $vat, 'avg_cost' => 0]);
+        Audit::log('create', 'inv', 'item', $fet, 'FET-SK', ['page_key' => 'inv.items']);
+        Crates::flush();
+        $allocate('Northfield Poultry Corp.', $d(0), $nga, 'glenn', [['FET-SK', 6, 24.6, 1, 180]], 'received');
+        // a sack has no heads to count
+        DB::run('UPDATE crates SET pcs = 0 WHERE item_id = :i', ['i' => $fet]);
+        DB::run('UPDATE supplier_allocation_crates c JOIN supplier_allocation_lines l ON l.id = c.line_id SET c.pcs = 0 WHERE l.item_id = :i', ['i' => $fet]);
+        $sacks = $pick('FET-SK', $nga, 2);
+        if ($sacks) {
+            $su = Crates::crateUnit($fet);
+            $dl = [];
+            foreach ($sacks as $c) {
+                $cr = DB::row('SELECT production_date, expiry_date FROM crates WHERE id = :c', ['c' => $c['id']]);
+                $dl[] = ['line_kind' => 'item', 'item_id' => $fet, 'qty' => $c['qty'], 'description' => 'Chicken Feet, Frozen, Sack', 'site_id' => $nga, 'uom_id' => $su['id'],
+                    'unit' => $su['code'], 'uom_qty' => 1, 'uom_factor' => round((float)$c['qty'], 6), 'production_date' => $cr['production_date'], 'expiry_date' => $cr['expiry_date'],
+                    '_crates' => ['dir' => 'move', 'rows' => [['id' => $c['id']]]]];
+            }
+            Auth::actAs($user('invclerk') ?: $admin);
+            Txn::save('inventory_dispatch', ['txn_date' => $d(0), 'site_id' => $nga, 'site2_id' => $not, 'status' => 'open', 'memo' => 'Chicken feet for the counter, 2 sacks'], $dl);
+            Auth::actAs($admin);
+        }
+    }
+
     // ---------------------------------------------------------------- security examples
     $salesrep = $user('salesrep');
     $arclerk = $user('arclerk');

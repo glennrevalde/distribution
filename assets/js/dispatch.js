@@ -274,7 +274,7 @@
           } });
         return;
       }
-      window.CrateWindow.open({ dir: 'out', whole: true, figure: true, title, base, crates: d.crates || [], loose: d.loose, value: h.value,
+      window.CrateWindow.open({ dir: 'out', whole: true, figure: true, title, base, crates: d.crates || [], loose: d.loose, value: h.value, one: d.container1, many: d.container,
         sub: 'Choose the crates sent from ' + (d.site || 'the source site') + ', or type each crate\'s figure in Find figure. Each crate goes whole, with its number and dates.',
         onSave: (list) => { h.value = list.length ? JSON.stringify(list) : ''; paintC(tr); } });
     }).catch(() => alert('The crates could not be loaded. Check the connection and try again.'));
@@ -395,7 +395,9 @@
       return;
     }
     let last = '';
-    body.innerHTML = '<div class="table-responsive"><table class="table table-sm mb-0 ds-stock-table"><thead><tr><th>Site</th><th>Item</th><th class="num">On hand</th><th class="num">In crates</th><th class="num">Loose</th>' + (stock.lots ? '<th>Earliest expiry</th>' : '') + '<th><span class="visually-hidden">Add</span></th></tr></thead><tbody>'
+    // v14: sacks are counted like crates; the column says so when the list has any
+    const inHead = rows.some((r) => r.crates && r.one && r.one !== 'Crate') ? 'In crates / sacks' : 'In crates';
+    body.innerHTML = '<div class="table-responsive"><table class="table table-sm mb-0 ds-stock-table"><thead><tr><th>Site</th><th>Item</th><th class="num">On hand</th><th class="num">' + inHead + '</th><th class="num">Loose</th>' + (stock.lots ? '<th>Earliest expiry</th>' : '') + '<th><span class="visually-hidden">Add</span></th></tr></thead><tbody>'
       + rows.map((r) => {
         const first = String(r.item_id) !== last; last = String(r.item_id);
         const cls = (first ? 'is-first ' : '') + (r.status === 'expired' ? 'lot-expired-row' : (r.status === 'expiring' ? 'lot-expiring-row' : ''));
@@ -404,7 +406,7 @@
         return '<tr class="' + cls + '"><td data-label="Site"><span class="site-tag">' + markHtml(r.site_id) + '<span>' + esc(siteNames[r.site_id] || '') + '</span></span></td>'
           + '<td data-label="Item" class="ds-stock-item"><strong>' + esc(r.code) + '</strong><span>' + esc(r.name) + '</span></td>'
           + '<td class="num" data-label="On hand">' + esc(T.fig(r.on_hand, u)) + ' <small>' + esc(u) + '</small></td>'
-          + '<td class="num" data-label="In crates">' + (r.crates ? esc(T.fig(r.in_crates, u)) + ' <small>' + esc(u) + ', ' + r.crates + (r.crates === 1 ? ' crate' : ' crates') + '</small>' : '<span class="text-muted">None</span>') + '</td>'
+          + '<td class="num" data-label="' + inHead + '">' + (r.crates ? esc(T.fig(r.in_crates, u)) + ' <small>' + esc(u) + ', ' + r.crates + ' ' + esc((r.crates === 1 ? (r.one || 'Crate') : (r.many || 'Crates')).toLowerCase()) + '</small>' : '<span class="text-muted">None</span>') + '</td>'
           + '<td class="num" data-label="Loose">' + esc(T.fig(r.loose, u)) + ' <small>' + esc(u) + '</small></td>'
           + (stock.lots ? '<td data-label="Earliest expiry" class="ds-stock-exp">' + exp + '</td>' : '')
           + '<td class="ds-stock-act"><button type="button" class="btn btn-sm btn-outline-primary" data-ds-add data-item="' + r.item_id + '" data-site="' + r.site_id + '" aria-label="Add ' + esc(r.code) + ' from ' + esc(siteNames[r.site_id] || '') + ' to the dispatch"><i class="bi bi-plus-lg"></i><span>Add</span></button></td></tr>';

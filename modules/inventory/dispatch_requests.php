@@ -100,10 +100,10 @@ if ($a === 'list') {
         }
         $n = 0;
         $parts = [];
-        foreach ($f['lines'] as $byUnit) {
+        foreach ($f['lines'] as $iid => $byUnit) {
             $n++;
             foreach ($byUnit as $l) {
-                $k = $l['crate'] ? 'crates' : $l['code'];
+                $k = $l['crate'] ? strtolower(Crates::word((int)$iid, true)) : $l['code'];
                 $parts[$k] = ($parts[$k] ?? 0) + $l['qty'];
             }
         }
@@ -338,7 +338,8 @@ layout_start($title, ['actions' => btn_link($req ? url($pageKey, ['a' => 'view',
   <div class="drq-tools">
     <div class="drq-find"><i class="bi bi-search" aria-hidden="true"></i><input type="search" class="form-control form-control-sm" placeholder="Find an item by code or name" aria-label="Find an item by code or name" data-drq-find></div>
     <label class="drq-only"><input class="form-check-input" type="checkbox" data-drq-only> Only the items I request</label>
-    <div class="drq-legend">Stock now at <?= h(count($wh) === 1 ? reset($wh) : count($wh) . ' warehouses') ?>; crates are counted, the other units are the loose stock.</div>
+    <label class="drq-only" title="Hides the items with nothing left to request in any unit (an item already in this request always shows)"><input class="form-check-input" type="checkbox" data-drq-nonzero checked> Do not show items with zero balance</label>
+    <div class="drq-legend">Stock now at <?= h(count($wh) === 1 ? reset($wh) : count($wh) . ' warehouses') ?>; crates and sacks are counted, the other units are the loose stock.</div>
   </div>
   <div class="table-responsive drq-scroll"><table class="table table-sm mb-0 drq-grid" id="drqGrid">
     <thead>
@@ -372,7 +373,7 @@ layout_start($title, ['actions' => btn_link($req ? url($pageKey, ['a' => 'view',
           $sub = $o ? ($u['crate'] ? $o['crates'] : round($o['loose'] / max($u['factor'], 0.000001), 4)) : 0.0;
           $bal = round($total - $sub, 4);
           $val = $typed[$iid][$uid] ?? '';
-          $ucode = $u['crate'] ? 'crates' : $u['code'];
+          $ucode = DispatchRequests::unitKey($u);
       ?>
       <tr class="drq-row<?= $first ? ' is-first' : '' ?>" data-item="<?= (int)$iid ?>" data-unit="<?= h($ucode) ?>"<?= !$u['crate'] && $u['factor'] > 1.0000001 ? ' data-big="1"' : '' ?> data-find="<?= h(mb_strtolower($it['code'] . ' ' . $it['name'])) ?>">
         <td class="drq-c-item"><?php if ($first): ?><strong><?= h($it['code']) ?></strong><span><?= h($it['name']) ?></span><?php else: ?><span class="drq-same" aria-label="<?= h($it['code']) ?>"><?= h($it['code']) ?></span><?php endif; ?></td>

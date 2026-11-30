@@ -74,7 +74,8 @@ foreach ($reqs as $r) {
     foreach ($r['lines'] as $iid => $byUnit) {
         foreach ($byUnit as $uid => $l) {
             if (!isset($units[$iid][$uid])) {
-                $units[$iid][$uid] = ['uom_id' => $uid, 'code' => $l['code'], 'name' => $l['code'], 'factor' => $l['factor'], 'crate' => $l['crate'], 'whole' => true, 'base' => ''];
+                $units[$iid][$uid] = ['uom_id' => $uid, 'code' => $l['code'], 'name' => $l['code'], 'factor' => $l['factor'], 'crate' => $l['crate'], 'whole' => true, 'base' => '',
+                    'one' => Crates::word($iid), 'many' => Crates::word($iid, true)];
                 $rows[] = ['item' => $items[$iid] ?? DispatchRequests::item($iid) + ['id' => $iid, 'cat' => ''], 'iid' => $iid, 'uid' => $uid, 'u' => $units[$iid][$uid]];
             }
         }
@@ -192,7 +193,7 @@ layout_start('Dispatch Allocation', ['actions' => $actions, 'js' => ['js/dispatc
     </thead>
     <tbody>
     <?php $lastItem = 0; $lastCat = null; $colN = 2 + count($wh) + count($reqs) * (count($wh) + 1);
-    foreach ($rows as $row): $iid = $row['iid']; $uid = $row['uid']; $u = $row['u']; $ucode = $u['crate'] ? 'crates' : $u['code'];
+    foreach ($rows as $row): $iid = $row['iid']; $uid = $row['uid']; $u = $row['u']; $ucode = DispatchRequests::unitKey($u);
         $cat = (string)($row['item']['cat'] ?? ''); ?>
       <?php if ($cat !== $lastCat): $lastCat = $cat; ?>
       <tr class="dal-cat"><th colspan="<?= $colN ?>"><span><?= h($cat !== '' ? $cat : 'Other items') ?></span></th></tr>

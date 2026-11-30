@@ -54,9 +54,12 @@ Report::define('crates_on_hand', [
             $tot['onhand'] += $onHand;
             $chart[$r['code']] = ($chart[$r['code']] ?? 0) + (int)$r['n'];
         }
+        // v14: items kept in sacks are counted the same way; the headings say so once there are any
+        $kinds = Crates::kindsLabel();
+        $mixed = $kinds !== 'Crates';
         $cols = [['key' => 'item', 'label' => 'Item'], ['key' => 'desc', 'label' => 'Description'], ['key' => 'site', 'label' => 'Site'],
-            ['key' => 'crates', 'label' => 'Crates left', 'type' => 'int'], ['key' => 'pcs', 'label' => 'Heads', 'type' => 'qty', 'optional' => true],
-            ['key' => 'qty', 'label' => 'Kilos in crates', 'type' => 'kg'], ['key' => 'unit', 'label' => 'U/M'], ['key' => 'avg', 'label' => 'Average per crate', 'type' => 'kg']];
+            ['key' => 'crates', 'label' => $kinds . ' left', 'type' => 'int'], ['key' => 'pcs', 'label' => 'Heads', 'type' => 'qty', 'optional' => true],
+            ['key' => 'qty', 'label' => $mixed ? 'Kilos in them' : 'Kilos in crates', 'type' => 'kg'], ['key' => 'unit', 'label' => 'U/M'], ['key' => 'avg', 'label' => $mixed ? 'Average each' : 'Average per crate', 'type' => 'kg']];
         if (!empty($f['with_loose'])) {
             $cols[] = ['key' => 'loose', 'label' => 'Loose', 'type' => 'kg'];
             $cols[] = ['key' => 'onhand', 'label' => 'Total on hand', 'type' => 'kg'];
@@ -66,8 +69,8 @@ Report::define('crates_on_hand', [
         $cols[] = ['key' => 'oldest', 'label' => 'Oldest crate received', 'type' => 'date', 'optional' => true];
         return [
             'columns' => $cols, 'rows' => $rows, 'totals' => $tot,
-            'chart' => $chart ? ['bars' => $chart, 'bars_title' => 'Crates left by item', 'bars_format' => 'int'] : null,
-            'notes' => 'Open crates on hand now, by item and site: how many are left, the kilos (or packs) in them and the average per crate. '
+            'chart' => $chart ? ['bars' => $chart, 'bars_title' => $kinds . ' left by item', 'bars_format' => 'int'] : null,
+            'notes' => 'Open crates on hand now' . ($mixed ? ' (and the sacks of items kept in sacks, counted the same way)' : '') . ', by item and site: how many are left, the kilos (or packs) in them and the average per crate. '
                 . 'Crates converted to kilos are counted as loose stock.',
         ];
     },

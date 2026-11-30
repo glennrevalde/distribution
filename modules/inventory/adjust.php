@@ -727,6 +727,8 @@ echo memorized_loaded_note($memAdj);
         ];
         if (isset($crateItemsAdj[(int)$it['id']])) {
             $itemData[(int)$it['id']]['crate'] = $crateItemsAdj[(int)$it['id']]['base'] ?: 'kg';
+            // v14: what its container is called: Crate / Crates, Sack / Sacks
+            $itemData[(int)$it['id']]['cw'] = [$crateItemsAdj[(int)$it['id']]['one'] ?? 'Crate', $crateItemsAdj[(int)$it['id']]['many'] ?? 'Crates'];
             $itemData[(int)$it['id']]['cratesAt'] = $crateCounts[(int)$it['id']] ?? new stdClass();
         }
         if (isset($lotTracked[(int)$it['id']])) {
@@ -858,7 +860,7 @@ echo memorized_loaded_note($memAdj);
   </div>
   <div class="card-body">
     <div class="table-responsive adj-lines-wrap"><table class="table table-sm align-middle mb-0 adj-lines" id="adjLines" data-items="<?= h(json_encode($itemData, JSON_UNESCAPED_UNICODE)) ?>"<?= $crateOn ? ' data-crates-url="' . h(url('api.crates', ['signed' => 1])) . '"' . ($edit ? ' data-crates-txn="' . (int)$edit['id'] . '"' : '') : '' ?>>
-      <thead><tr><th class="adj-col-item">Item</th><th>Description</th><?= $lotOn ? '<th class="adj-col-lot">Production / expiry date</th>' : '' ?><th class="num">Qty on hand</th><th class="num adj-q">New quantity</th><th class="num adj-q">Qty difference</th><th>U/M</th><?= $crateOn ? '<th class="adj-q">Crates</th>' : '' ?>
+      <thead><tr><th class="adj-col-item">Item</th><th>Description</th><?= $lotOn ? '<th class="adj-col-lot">Production / expiry date</th>' : '' ?><th class="num">Qty on hand</th><th class="num adj-q">New quantity</th><th class="num adj-q">Qty difference</th><th>U/M</th><?= $crateOn ? '<th class="adj-q">' . h(Crates::kindsLabel()) . '</th>' : '' ?>
         <th class="num adj-v">Current value</th><th class="num adj-v">New value</th><?= $viewCosts ? '<th class="num" title="What the line changes the value of the stock by">Net adjustment</th>' : '' ?><?= $classOn ? '<th>Class</th>' : '' ?><th></th></tr></thead>
       <tbody>
       <?php foreach (array_values($posted) as $i => $r): ?><?= $lineCell((string)$i, (array)$r) ?><?php endforeach; ?>
@@ -1248,11 +1250,12 @@ echo memorized_loaded_note($memAdj);
     var list = parseCrates(hid.value);
     var n = list.filter(function (c) { return c.id !== 'loose'; }).length;
     var loose = list.some(function (c) { return c.id === 'loose'; });
-    btn.querySelector('[data-crate-label]').textContent = n ? (loose ? n + ' + loose' : n + (n === 1 ? ' crate' : ' crates')) : (loose ? 'Loose' : 'Crates');
+    var cw1 = (it && it.cw ? it.cw[0] : 'Crate'), cwN = (it && it.cw ? it.cw[1] : 'Crates'), w1 = cw1.toLowerCase(), wN = cwN.toLowerCase();
+    btn.querySelector('[data-crate-label]').textContent = n ? (loose ? n + ' + loose' : n + ' ' + (n === 1 ? w1 : wN)) : (loose ? 'Loose' : cwN);
     btn.classList.toggle('has-crates', list.length > 0);
     btn.classList.toggle('needs-crates', can && here > 0 && !list.length);
-    btn.title = !(it && it.crate) ? 'Not kept in crates' : (list.length ? (n ? n + (n === 1 ? ' crate' : ' crates') : '') + (n && loose ? ' and ' : '') + (loose ? 'the loose stock' : '') + ' adjusted: press to change'
-      : (here ? here + ' open crate' + (here === 1 ? '' : 's') + ' here: press to type the weight of each crate adjusted' : 'No open crate of it at this site: its loose stock can be adjusted here'));
+    btn.title = !(it && it.crate) ? 'Not kept in crates or sacks' : (list.length ? (n ? n + ' ' + (n === 1 ? w1 : wN) : '') + (n && loose ? ' and ' : '') + (loose ? 'the loose stock' : '') + ' adjusted: press to change'
+      : (here ? here + ' open ' + (here === 1 ? w1 : wN) + ' here: press to type the weight of each ' + w1 + ' adjusted' : 'No open ' + w1 + ' of it at this site: its loose stock can be adjusted here'));
     var lock = list.length > 0 && mode() !== 'value';
     ['.adj-newq', '.adj-diffq'].forEach(function (c) {
       var i = tr.querySelector(c);
@@ -1296,7 +1299,7 @@ echo memorized_loaded_note($memAdj);
     var tr = b.closest('tr.adj-line');
     loadCrates(tr).then(function (x) {
       var siteName = document.getElementById('adjSite').options[document.getElementById('adjSite').selectedIndex].textContent;
-      window.CrateWindow.open({ dir: 'adjust', title: x.it.code + ' ' + x.it.name, base: x.d.base || x.it.crate,
+      window.CrateWindow.open({ dir: 'adjust', title: x.it.code + ' ' + x.it.name, base: x.d.base || x.it.crate, one: x.d.container1, many: x.d.container,
         sub: 'The open crates at ' + siteName + ': type the weight each crate has now, or its difference.',
         crates: x.d.crates || [], loose: x.d.loose || 0, value: tr.querySelector('.adj-crates').value,
         onSave: function (list) { setCrates(tr, list); } });
@@ -1408,7 +1411,8 @@ echo memorized_loaded_note($memAdj);
         <td class="num"><?= qty($it['site_qty']) ?></td>
         <?php $cratesHere = isset($batchCrates[$iid]) && ($batchCounts[$iid][$siteId] ?? 0) > 0; ?>
         <td><?php if ($cratesHere): ?><div class="adj-batch-crates"><input type="hidden" class="adj-crates" name="rows[<?= $iid ?>][crates]" value="<?= h($post['crates'] ?? '') ?>">
-          <button type="button" class="btn btn-sm crate-btn needs-crates" data-batch-crates data-item="<?= $iid ?>" data-title="<?= h($it['code'] . ' ' . $it['name']) ?>" title="<?= (int)$batchCounts[$iid][$siteId] ?> open crate(s) here: press to type the weight of each crate adjusted"><i class="bi bi-boxes"></i><span data-crate-label>Crates</span></button><?php endif; ?>
+          <?php $bw1 = Crates::word((int)$iid); $bwN = Crates::word((int)$iid, true); ?>
+          <button type="button" class="btn btn-sm crate-btn needs-crates" data-batch-crates data-item="<?= $iid ?>" data-one="<?= h($bw1) ?>" data-many="<?= h($bwN) ?>" data-title="<?= h($it['code'] . ' ' . $it['name']) ?>" title="<?= (int)$batchCounts[$iid][$siteId] ?> open <?= h(strtolower($bwN)) ?> here: press to type the weight of each <?= h(strtolower($bw1)) ?> adjusted"><i class="bi bi-boxes"></i><span data-crate-label><?= h($bwN) ?></span></button><?php endif; ?>
           <input class="form-control form-control-sm text-end ms-auto adj-new" style="width:100px" name="rows[<?= (int)$it['id'] ?>][new_qty]" value="<?= h($post['new_qty'] ?? '') ?>" inputmode="decimal" aria-label="New quantity of <?= h($it['code']) ?>" <?= $focus === (int)$it['id'] ? 'autofocus' : '' ?>><?php if ($cratesHere): ?></div><?php endif; ?></td>
         <td class="num adj-diff"></td>
       <?php endif; ?>
@@ -1483,7 +1487,8 @@ echo memorized_loaded_note($memAdj);
     if (!hid || !btn) return;
     const list = parseC(hid.value);
     const n = list.filter((c) => c.id !== 'loose').length, loose = list.some((c) => c.id === 'loose');
-    btn.querySelector('[data-crate-label]').textContent = n ? (loose ? n + ' + loose' : n + (n === 1 ? ' crate' : ' crates')) : (loose ? 'Loose' : 'Crates');
+    const w1 = btn.dataset.one || 'Crate', wN = btn.dataset.many || 'Crates';
+    btn.querySelector('[data-crate-label]').textContent = n ? (loose ? n + ' + loose' : n + ' ' + (n === 1 ? w1 : wN).toLowerCase()) : (loose ? 'Loose' : wN);
     btn.classList.toggle('has-crates', list.length > 0);
     btn.classList.toggle('needs-crates', !list.length);
     q.readOnly = list.length > 0;
@@ -1500,7 +1505,7 @@ echo memorized_loaded_note($memAdj);
     fetch(form.dataset.cratesUrl + '&item_id=' + encodeURIComponent(b.dataset.item) + '&site_id=' + encodeURIComponent(form.dataset.site), { credentials: 'same-origin' })
       .then((r) => r.json()).then((d) => {
         if (d.error) { alert(d.error); return; }
-        window.CrateWindow.open({ dir: 'adjust', title: b.dataset.title, base: d.base || 'kg', crates: d.crates || [], loose: d.loose || 0, value: tr.querySelector('.adj-crates').value,
+        window.CrateWindow.open({ dir: 'adjust', title: b.dataset.title, base: d.base || 'kg', crates: d.crates || [], loose: d.loose || 0, value: tr.querySelector('.adj-crates').value, one: d.container1, many: d.container,
           sub: 'The open crates at ' + form.dataset.siteName + ': type the weight each crate has now, or its difference.',
           onSave: (list) => {
             tr.querySelector('.adj-crates').value = list.length ? JSON.stringify(list) : '';

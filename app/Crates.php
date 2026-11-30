@@ -126,7 +126,7 @@ final class Crates
         if (!self::ready()) {
             return [];
         }
-        $sql = "SELECT i.id AS item_id, u.id, u.code, s.base_unit FROM items i JOIN uom_units u ON u.set_id = i.uom_set_id JOIN uom_sets s ON s.id = u.set_id
+        $sql = "SELECT i.id AS item_id, u.id, u.code, u.name, s.base_unit FROM items i JOIN uom_units u ON u.set_id = i.uom_set_id JOIN uom_sets s ON s.id = u.set_id
                  WHERE u.is_variable = 1 AND i.item_type IN ('inventory','assembly')";
         $p = [];
         $itemIds = array_values(array_unique(array_filter(array_map('intval', $itemIds))));
@@ -136,7 +136,9 @@ final class Crates
         }
         $out = [];
         foreach (DB::all($sql . ' ORDER BY u.sort_order, u.id', $p) as $r) {
-            $out[(int)$r['item_id']] ??= ['unit_id' => (int)$r['id'], 'code' => $r['code'], 'base' => $r['base_unit']];
+            // v14: what the screens call the container: "Crate" / "Crates", "Sack" / "Sacks" (the name of the unit)
+            $one = self::wordOf((string)$r['name'], (string)$r['code']);
+            $out[(int)$r['item_id']] ??= ['unit_id' => (int)$r['id'], 'code' => $r['code'], 'base' => $r['base_unit'], 'one' => $one, 'many' => self::plural($one)];
         }
         return $out;
     }
@@ -300,14 +302,14 @@ final class Crates
             $crate = $avail[$id] ?? null;
             if (!$crate) {
                 $no = DB::value('SELECT crate_no FROM crates WHERE id = :id', ['id' => $id]);
-                fail('Crate ' . ($no ?: '#' . $id) . ' of ' . $label . ' is no longer open at this site. Open the crates of the line again.');
+                fail(self::word($itemId) . ' ' . ($no ?: '#' . $id) . ' of ' . $label . ' is no longer open at this site. Open the ' . strtolower(self::word($itemId, true)) . ' of the line again.');
             }
             $left = (float)$crate['qty_left'];
             if ($left + $d < -self::EPS) {
-                fail('Crate ' . $crate['crate_no'] . ' of ' . $label . ' has ' . self::fig($left, $base) . ' ' . $base . '; it cannot go down by ' . self::fig(-$d, $base) . '.');
+                fail(self::word($itemId) . ' ' . $crate['crate_no'] . ' of ' . $label . ' has ' . self::fig($left, $base) . ' ' . $base . '; it cannot go down by ' . self::fig(-$d, $base) . '.');
             }
             if ($left + $d > (float)$crate['qty_in'] + self::EPS) {
-                fail('Crate ' . $crate['crate_no'] . ' of ' . $label . ' came in with ' . self::fig($crate['qty_in'], $base) . ' ' . $base . '; an adjustment can put it back up to that, not above it.');
+                fail(self::word($itemId) . ' ' . $crate['crate_no'] . ' of ' . $label . ' came in with ' . self::fig($crate['qty_in'], $base) . ' ' . $base . '; an adjustment can put it back up to that, not above it.');
             }
             $rows[] = ['id' => $id, 'qty' => $d, 'no' => $crate['crate_no'], 'left' => $left, 'prod' => $crate['production_date'], 'exp' => $crate['expiry_date']];
             $total += $d;
@@ -379,10 +381,10 @@ final class Crates
                     continue;
                 }
                 if ($q <= 0) {
-                    fail('Enter the kilos of crate ' . ($no !== '' ? $no : '#' . ($i + 1)) . ' of ' . $label . '.');
+                    fail('Enter the ' . self::baseUnit($itemId) . ' of ' . strtolower(self::word($itemId)) . ' ' . ($no !== '' ? $no : '#' . ($i + 1)) . ' of ' . $label . '.');
                 }
                 if ($no !== '' && isset($seen[mb_strtolower($no)])) {
-                    fail('Crate number ' . $no . ' is typed twice on ' . $label . '.');
+                    fail(self::word($itemId) . ' number ' . $no . ' is typed twice on ' . $label . '.');
                 }
                 $seen[mb_strtolower($no)] = 1;
                 $prod = Lots::date($c['prod'] ?? '', 'production date');
@@ -412,7 +414,7 @@ final class Crates
                 $crate = $avail[$id] ?? null;
                 if (!$crate) {
                     $no = DB::value('SELECT crate_no FROM crates WHERE id = :id', ['id' => $id]);
-                    fail('Crate ' . ($no ?: '#' . $id) . ' of ' . $label . ' is no longer open at this site. Choose the crates again.');
+                    fail(self::word($itemId) . ' ' . ($no ?: '#' . $id) . ' of ' . $label . ' is no longer open at this site. Choose the ' . strtolower(self::word($itemId, true)) . ' again.');
                 }
                 $left = (float)$crate['qty_left'];
                 $q = $wholeOnly ? $left : round(to_num($c['qty'] ?? $left), 4);
@@ -420,7 +422,7 @@ final class Crates
                     continue;
                 }
                 if ($q > $left + self::EPS) {
-                    fail('Crate ' . $crate['crate_no'] . ' of ' . $label . ' has only ' . qty($left) . ' ' . self::baseUnit($itemId) . ' left; ' . qty($q) . ' cannot be taken from it.');
+                    fail(self::word($itemId) . ' ' . $crate['crate_no'] . ' of ' . $label . ' has only ' . qty($left) . ' ' . self::baseUnit($itemId) . ' left; ' . qty($q) . ' cannot be taken from it.');
                 }
                 $rows[] = ['id' => $id, 'qty' => min($q, $left), 'whole' => abs($q - $left) <= self::EPS ? 1 : 0, 'no' => $crate['crate_no'],
                     'prod' => $crate['production_date'], 'exp' => $crate['expiry_date']];
@@ -565,7 +567,7 @@ final class Crates
                 foreach ($data['rows'] as $r) {
                     $crate = DB::row('SELECT * FROM crates WHERE id = :id', ['id' => $r['id']]);
                     if (!$crate || (int)$crate['item_id'] !== (int)$line['item_id'] || (int)$crate['site_id'] !== $site || $crate['status'] === 'converted') {
-                        fail('Crate ' . ($crate['crate_no'] ?? '#' . $r['id']) . ' is not an open crate of this item at this site.');
+                        fail(self::word((int)$line['item_id']) . ' ' . ($crate['crate_no'] ?? '#' . $r['id']) . ' is not an open ' . strtolower(self::word((int)$line['item_id'])) . ' of this item at this site.');
                     }
                     DB::insert('crate_movements', [
                         'crate_id' => (int)$r['id'], 'move_date' => $t['txn_date'], 'kind' => self::outKind((string)$t['txn_type']), 'txn_id' => $txnId, 'line_id' => (int)$lineId,
@@ -582,7 +584,7 @@ final class Crates
                 foreach ($data['rows'] as $r) {
                     $crate = DB::row('SELECT * FROM crates WHERE id = :id', ['id' => $r['id']]);
                     if (!$crate || (int)$crate['item_id'] !== (int)$line['item_id'] || (int)$crate['site_id'] !== $site || $crate['status'] === 'converted') {
-                        fail('Crate ' . ($crate['crate_no'] ?? '#' . $r['id']) . ' is not an open crate of this item at this site.');
+                        fail(self::word((int)$line['item_id']) . ' ' . ($crate['crate_no'] ?? '#' . $r['id']) . ' is not an open ' . strtolower(self::word((int)$line['item_id'])) . ' of this item at this site.');
                     }
                     $d = round((float)$r['qty'], 4);
                     DB::insert('crate_movements', [
@@ -621,7 +623,7 @@ final class Crates
                 foreach ($data['rows'] as $r) {
                     $crate = DB::row('SELECT * FROM crates WHERE id = :id', ['id' => $r['id']]);
                     if (!$crate || $crate['status'] !== 'open' || (int)$crate['item_id'] !== (int)$line['item_id'] || (int)$crate['site_id'] !== $site) {
-                        fail('Crate ' . ($crate['crate_no'] ?? '#' . $r['id']) . ' is not an open crate of this item at the site it is moved from.');
+                        fail(self::word((int)$line['item_id']) . ' ' . ($crate['crate_no'] ?? '#' . $r['id']) . ' is not an open ' . strtolower(self::word((int)$line['item_id'])) . ' of this item at the site it is moved from.');
                     }
                     DB::insert('crate_movements', [
                         'crate_id' => (int)$r['id'], 'move_date' => $t['txn_date'], 'kind' => 'transfer', 'txn_id' => $txnId, 'line_id' => (int)$lineId,
@@ -654,10 +656,10 @@ final class Crates
             $over = DB::row('SELECT c.crate_no, c.qty_in, SUM(m.qty) AS q FROM crates c JOIN crate_movements m ON m.crate_id = c.id AND m.kind IN (' . self::sqlKinds(self::TAKE_KINDS) . ')
                               WHERE c.id = :c GROUP BY c.id, c.crate_no, c.qty_in', ['c' => $cid]);
             if ($over && (float)$over['q'] > (float)$over['qty_in'] + self::EPS) {
-                fail('Crate ' . $over['crate_no'] . ' holds ' . qty($over['qty_in']) . ' in all; more than that is being taken from it. Check the crates chosen on each line.');
+                fail(self::wordOfCrate((int)$cid) . ' ' . $over['crate_no'] . ' holds ' . qty($over['qty_in']) . ' in all; more than that is being taken from it. Check the ' . strtolower(self::wordOfCrate((int)$cid)) . 's chosen on each line.');
             }
             if ($over && (float)$over['q'] < -self::EPS) {
-                fail('Crate ' . $over['crate_no'] . ' came in with ' . qty($over['qty_in']) . '; an adjustment cannot put more than that back in it.');
+                fail(self::wordOfCrate((int)$cid) . ' ' . $over['crate_no'] . ' came in with ' . qty($over['qty_in']) . '; an adjustment cannot put more than that back in it.');
             }
         }
         foreach (array_keys($pairs) as $key) {
@@ -713,7 +715,7 @@ final class Crates
             $later = DB::value('SELECT 1 FROM crate_movements WHERE crate_id = :c AND id > :id AND kind IN (' . self::sqlKinds(self::CHOSEN_KINDS) . ') AND (txn_id IS NULL OR txn_id <> :t) LIMIT 1',
                 ['c' => $mv['crate_id'], 'id' => $mv['id'], 't' => (int)$mv['txn_id']]);
             if ($later) {
-                fail('Crate ' . DB::value('SELECT crate_no FROM crates WHERE id = :c', ['c' => $mv['crate_id']]) . ' was moved here and has been sold or moved again since. Undo that first.');
+                fail(self::word((int)$mv['item_id']) . ' ' . DB::value('SELECT crate_no FROM crates WHERE id = :c', ['c' => $mv['crate_id']]) . ' was moved here and has been sold or moved again since. Undo that first.');
             }
             DB::update('crates', ['site_id' => (int)$mv['site_id']], 'id = :id', ['id' => (int)$mv['crate_id']]);
             $pairs[$mv['item_id'] . ':' . $mv['site_id']] = 1;
@@ -741,10 +743,10 @@ final class Crates
                 $c = $existing[$id];
                 $out = round((float)DB::value('SELECT COALESCE(SUM(qty),0) FROM crate_movements WHERE crate_id = :c AND kind IN (' . self::sqlKinds(self::TAKE_KINDS) . ')', ['c' => $id]), 4);
                 if ($out > 0 && (float)$r['qty'] + self::EPS < $out) {
-                    fail('Crate ' . $c['crate_no'] . ' already had ' . qty($out) . ' ' . self::baseUnit((int)$line['item_id']) . ' sold from it; it cannot hold less than that.');
+                    fail(self::word((int)$line['item_id']) . ' ' . $c['crate_no'] . ' already had ' . qty($out) . ' ' . self::baseUnit((int)$line['item_id']) . ' sold from it; it cannot hold less than that.');
                 }
                 if ($out > 0 && ((int)$c['item_id'] !== (int)$line['item_id'] || (int)$c['site_id'] !== $site)) {
-                    fail('Crate ' . $c['crate_no'] . ' has been sold from: its item and site can no longer change.');
+                    fail(self::word((int)$c['item_id']) . ' ' . $c['crate_no'] . ' has been sold from: its item and site can no longer change.');
                 }
                 $no ??= $c['crate_no'];
                 self::assertNoFree($no, $id);
@@ -784,16 +786,18 @@ final class Crates
     public static function numberInUse(string $no): ?array
     {
         $no = trim($no);
-        return $no === '' ? null : DB::row("SELECT c.id, c.crate_no, i.code FROM crates c JOIN items i ON i.id = c.item_id WHERE c.crate_no = :n AND c.status = 'open' LIMIT 1", ['n' => $no]);
+        return $no === '' ? null : DB::row("SELECT c.id, c.crate_no, c.item_id, i.code FROM crates c JOIN items i ON i.id = c.item_id WHERE c.crate_no = :n AND c.status = 'open' LIMIT 1", ['n' => $no]);
     }
 
     /** Two open crates can never carry the same number (a crate is one physical container) */
     private static function assertNoFree(string $no, ?int $selfId): void
     {
-        $clash = DB::row("SELECT c.id, i.code FROM crates c JOIN items i ON i.id = c.item_id WHERE c.crate_no = :n AND c.status = 'open'" . ($selfId ? ' AND c.id <> :id' : '') . ' LIMIT 1',
+        $clash = DB::row("SELECT c.id, c.item_id, i.code FROM crates c JOIN items i ON i.id = c.item_id WHERE c.crate_no = :n AND c.status = 'open'" . ($selfId ? ' AND c.id <> :id' : '') . ' LIMIT 1',
             ['n' => $no] + ($selfId ? ['id' => $selfId] : []));
         if ($clash) {
-            fail('Crate number ' . $no . ' is already in use by an open crate of ' . $clash['code'] . '. Use another number, or finish that crate first.');
+            // crates and sacks share one run of numbers: a number is one physical container
+            $w = strtolower(self::word((int)$clash['item_id']));
+            fail('Number ' . $no . ' is already in use by an open ' . $w . ' of ' . $clash['code'] . '. Use another number, or finish that ' . $w . ' first.');
         }
     }
 
@@ -804,7 +808,7 @@ final class Crates
             ['c' => $c['id'], 't' => (int)$c['receive_txn_id']]);
         if ($used) {
             $ref = $used['txn_id'] ? Txn::ref(Txn::load((int)$used['txn_id']) ?? ['txn_type' => 'transaction', 'txn_no' => '#' . $used['txn_id']]) : 'another document';
-            fail('Crate ' . $c['crate_no'] . ' received on this document was already ' . (['transfer' => 'moved', 'shrink' => 'adjusted for shrinkage', 'shortage' => 'charged as a shortage', 'adjust' => 'adjusted'][$used['kind']] ?? 'sold') . ' on ' . $ref . '. Void or change that document first.');
+            fail(self::word(isset($c['item_id']) ? (int)$c['item_id'] : null) . ' ' . $c['crate_no'] . ' received on this document was already ' . (['transfer' => 'moved', 'shrink' => 'adjusted for shrinkage', 'shortage' => 'charged as a shortage', 'adjust' => 'adjusted'][$used['kind']] ?? 'sold') . ' on ' . $ref . '. Void or change that document first.');
         }
         $pairs[$c['item_id'] . ':' . $c['site_id']] = 1;
         DB::run('DELETE FROM crates WHERE id = :id', ['id' => $c['id']]);   // its movements go with it
@@ -1053,9 +1057,89 @@ final class Crates
     public static function containerName(int $itemId, bool $plural = true): string
     {
         $u = self::crateUnit($itemId);
-        $w = $u ? trim((string)preg_replace('/\s*\(.*$/', '', (string)$u['name'])) : '';
-        $w = $w !== '' ? ucfirst($w) : ($u ? strtoupper((string)$u['code']) : 'Crate');
+        $w = $u ? self::wordOf((string)$u['name'], (string)$u['code']) : 'Crate';
         return $plural ? self::plural($w) : $w;
+    }
+
+    /**
+     * v14: the word for one container of a unit: its name without what is in brackets ("Sack (weight varies)" is a
+     * "Sack", "Crate (packs vary)" a "Crate"); the code when the unit has no name
+     */
+    public static function wordOf(string $unitName, string $code = ''): string
+    {
+        $w = trim((string)preg_replace('/\s*\(.*$/', '', $unitName));
+        if ($w === '' || strcasecmp($w, $code) === 0 && strlen($w) <= 4) {
+            // a bare code: CRT is a crate, SCK / SK a sack
+            $c = strtoupper($code !== '' ? $code : $w);
+            $w = ['CRT' => 'Crate', 'CR' => 'Crate', 'SCK' => 'Sack', 'SK' => 'Sack', 'SAK' => 'Sack'][$c] ?? ($w !== '' ? $w : $c);
+        }
+        return ucfirst($w);
+    }
+
+    /** v14: "12 crates and 2 sacks" for a list of crate record ids, each counted by what its item's container is called */
+    public static function countText(array $crateIds): string
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $crateIds))));
+        if (!$ids) {
+            return '0 crates';
+        }
+        $by = [];
+        foreach (DB::all('SELECT item_id FROM crates WHERE id IN (' . implode(',', $ids) . ')') as $r) {
+            $w = self::word((int)$r['item_id']);
+            $by[$w] = ($by[$w] ?? 0) + 1;
+        }
+        return self::wordsText($by);
+    }
+
+    /**
+     * v14: "Crates", or "Crates / sacks" once items are kept in sacks too: the heading of a column that counts both
+     * (the words of the container units items use)
+     */
+    public static function kindsLabel(): string
+    {
+        static $label = null;
+        if ($label === null) {
+            $words = [];
+            try {
+                foreach (DB::all("SELECT DISTINCT u.code, u.name FROM uom_units u JOIN items i ON i.uom_set_id = u.set_id WHERE u.is_variable = 1") as $u) {
+                    $words[self::wordOf((string)$u['name'], (string)$u['code'])] = true;
+                }
+            } catch (Throwable $e) {
+                $words = [];
+            }
+            $list = array_keys($words);
+            usort($list, fn($a, $b) => [$a !== 'Crate', $a] <=> [$b !== 'Crate', $b]);
+            $label = $list ? implode(' / ', array_map(fn($w, $i) => $i ? strtolower(self::plural($w)) : self::plural($w), $list, array_keys($list))) : 'Crates';
+        }
+        return $label;
+    }
+
+    /** v14: ['Crate' => 12, 'Sack' => 1] as "12 crates and 1 sack" */
+    public static function wordsText(array $byWord): string
+    {
+        $parts = [];
+        foreach ($byWord as $w => $n) {
+            $parts[] = $n . ' ' . strtolower($n === 1 ? (string)$w : self::plural((string)$w));
+        }
+        return $parts ? implode(' and ', $parts) : '0 crates';
+    }
+
+    /** v14: the plural of a container's word: "Crates", "Sacks" */
+    public static function containerPlural(string $one): string
+    {
+        return self::plural($one);
+    }
+
+    /** v14: "Crate" or "Sack" (with $plural "Crates", "Sacks") for an item; "Crate" when the item has no container unit */
+    public static function word(?int $itemId, bool $plural = false): string
+    {
+        return $itemId && self::crateUnit($itemId) ? self::containerName($itemId, $plural) : ($plural ? 'Crates' : 'Crate');
+    }
+
+    /** v14: the word for the container a crate record is, by its id */
+    private static function wordOfCrate(int $crateId): string
+    {
+        return self::word((int)DB::value('SELECT item_id FROM crates WHERE id = :c', ['c' => $crateId]));
     }
 
     private static function baseWord(string $base): string
@@ -1185,11 +1269,12 @@ final class Crates
             if ($no !== '') {
                 $k = mb_strtolower($no);
                 if (isset($used['nos'][$k])) {
-                    fail('Crate number ' . $no . ' is typed twice on this document.');
+                    fail(self::word($itemId) . ' number ' . $no . ' is typed twice on this document.');
                 }
                 $used['nos'][$k] = 1;
                 if ($clash = self::numberInUse($no)) {
-                    fail('Crate number ' . $no . ' is already in use by an open crate of ' . $clash['code'] . '. Use another number, or finish that crate first.');
+                    $w = strtolower(self::word((int)$clash['item_id']));
+                    fail('Number ' . $no . ' is already in use by an open ' . $w . ' of ' . $clash['code'] . '. Use another number, or finish that ' . $w . ' first.');
                 }
             }
             $rows[] = ['no' => $no, 'pcs' => max(0.0, round(to_num($c['pcs'] ?? 0), 2)), 'qty' => $q, 'prod' => $prod, 'exp' => $exp];
@@ -1302,10 +1387,10 @@ final class Crates
         return $list ? json_encode($list) : '';
     }
 
-    /** "3 crates (36.12 kg)" */
-    public static function summary(int $count, float $qty, string $unit): string
+    /** "3 crates (36.12 kg)"; v14: "3 sacks (73.80 kg)" with the word Sack */
+    public static function summary(int $count, float $qty, string $unit, string $word = 'Crate'): string
     {
-        return $count . ' crate' . ($count === 1 ? '' : 's') . ' (' . qty($qty) . ' ' . $unit . ')';
+        return $count . ' ' . strtolower($count === 1 ? $word : self::plural($word)) . ' (' . qty($qty) . ' ' . $unit . ')';
     }
 
     /** A crate figure in its base unit: weights always with two decimals (12.30 kg), counts as they are (40 packs) */

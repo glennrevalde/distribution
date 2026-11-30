@@ -32,12 +32,12 @@ if ($siteId && $unit) {
 $out = [
     'crates' => $list, 'base' => $base, 'unit' => $unit['code'] ?? '', 'loose' => round($loose, 4), 'next' => Crates::peekNo(),
     'site' => $siteId ? (string)DB::value('SELECT name FROM sites WHERE id = :s', ['s' => $siteId]) : '',
+    // v14: what the item's container is called: Crates / Crate, Sacks / Sack
+    'container' => Crates::word($itemId ?: null, true), 'container1' => Crates::word($itemId ?: null),
 ];
 // v4: pack=1: the groups of loose stock that can go into crates (Dispatch Inventory, Convert Kilos to Crates)
 if (g('pack') === '1' && $siteId && $unit) {
     $out['groups'] = Crates::looseGroups($itemId, $siteId, (int)g('txn') ?: null);
-    $out['container'] = Crates::containerName($itemId);
-    $out['container1'] = Crates::containerName($itemId, false);
     $out['label'] = Crates::convertLabel($itemId);
     $out['lots'] = Lots::on() && Lots::itemTracked($itemId);
     // v6: kilos without dates here that came in with dates (Production and Expiry Dates puts them back)

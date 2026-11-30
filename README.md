@@ -1,6 +1,6 @@
 # G-SMaRT Distribution System
 
-A web system for distributors of chilled and frozen goods, built on G-SMaRT Accounting. It adds supplier allocations, pick-ups at the supplier, stock received and sold in **crates whose weight varies**, and crate-by-crate tracking of production and expiry dates, on top of the full accounting system: Financial, Fixed Assets, Customers (A/R), Vendors (A/P), Inventory, Point of Sale, Banking, BIR Reports, the Community and System Administration.
+A web system for distributors of chilled and frozen goods, built on G-SMaRT Accounting. It adds supplier allocations, pick-ups at the supplier, stock received and sold in **crates and sacks whose weight varies**, and crate-by-crate (sack-by-sack) tracking of production and expiry dates, on top of the full accounting system: Financial, Fixed Assets, Customers (A/R), Vendors (A/P), Inventory, Point of Sale, Banking, BIR Reports, the Community and System Administration.
 
 It runs several companies from one installation, each with its own database, managed by a Super Admin.
 
@@ -24,7 +24,7 @@ Plain HTML, CSS, JavaScript, PHP and MySQL. No framework, no build step, no CDN:
 1. Unzip so you have `C:\xampp\htdocs\gsmart-distribution\index.php`.
 2. Start **Apache** and **MySQL** in the XAMPP Control Panel.
 3. Open <http://localhost/phpmyadmin>, choose **Import**, pick **one** of these files and press **Go**:
-   - `database/gsmart_distribution_clean.sql`: the clean database. Chart of accounts, tax codes, terms, U/M sets (kilos and crates, packs and crates), roles with their page access, the user accounts, sites, POS terminals and number series. **No customers, suppliers, items or transactions.** Use this one to start real work.
+   - `database/gsmart_distribution_clean.sql`: the clean database. Chart of accounts, tax codes, terms, U/M sets (kilos and crates, kilos and sacks, packs and crates), roles with their page access, the user accounts, sites, POS terminals and number series. **No customers, suppliers, items or transactions.** Use this one to start real work.
    - `database/gsmart_distribution_sample.sql`: the same set-up plus the demo company, **Northpoint Cold Chain Distributors Inc.**, with about two and a half months of sample data in every module: suppliers and their items, allocations and pick-ups (received, being picked up today, waiting for tomorrow), crates received, sold whole and by the kilo, moved, converted and condemned, crates sent to the van stores and their closings with shrinkage and shortages, shortage charges and their collection, invoices, sales receipts, POS shifts, bills, payments, banking, fixed assets and more.
 
    Each file creates **two databases**: `gsmart_distribution` (Company 1) and `gsmart_distribution_master` (the platform: the Super Admin and the list of companies). Importing drops and recreates their tables.
@@ -137,7 +137,25 @@ The system serves any number of companies. Each has its **own database**, so no 
 
 The User's Manual (Help button on every page) has a chapter on all of this: **8. Distribution and Crates**.
 
-### Updating from the previous version (v13)
+### Updating from the previous version (v14)
+
+One small database update, `database/migrations/2027_06_28_kilos_and_sacks.sql`, adds the ready-made U/M set **Kilos and sacks** (kg, and `SCK`, *Sack (weight varies)*) when the company has no set of that name yet, and a marker setting so it is added once. No table or column is added and no existing record changes. It is written for MySQL 5.5 and can be run twice safely. The v12 update `2027_06_14_dispatch_requests.sql` must be in already; **Database updates** runs them in order.
+
+1. Back up every company database.
+2. Copy the new program files over the old ones.
+3. Log in as `superadmin` and open **Database updates**: press **Update all companies**. Without the platform, import the file into each company database in phpMyAdmin (Import).
+4. Give each item that comes in sacks of varying weight the U/M set **Kilos and sacks** (Inventory → Item List), before it is received in sacks.
+
+What is new:
+
+- **Do not show items with zero balance** on the New Dispatch Request form, beside *Only the items I request*, ticked at first: the items with nothing left to request in any unit (no stock at the warehouses, or all of it asked for already) are hidden, so the DSP scrolls only through what can be had. An item with a quantity typed in this request always shows. The form remembers the choice on the browser.
+- **Kilos and sacks**, the same concept as Kilos and crates: an item whose sacks hold different kilos is received sack by sack (number, kilos, production and expiry dates) at Pick-Up Supplier Items, Receive Items and Enter Bills; the system keeps a record of every sack in stock; sacks are moved, dispatched (Find figure, oldest first), sold whole or by the kilo at the POS and on invoices, filled from loose stock, converted to kilos, adjusted sack by sack and closed out like crates. The Crate Center lists them (*4 sacks*, *Sack no.*, a sack's own page *Sack 204*) and the Crates Remaining report counts them.
+- The screens call them sacks: the crate window (*Find a sack number*, *Sacks needed*, *Save sacks*), the line buttons (*Sacks*, *1 sack*), the document lines (*Sack 204 (25.19 kg)*), the transfer and dispatch slip (*Sack#*, *1 sack*), Supplier Allocation and Pick-Up (*6 of 6 sacks*), Dispatch Requests (a **Sacks** line and total next to Crates, *2 sacks* in the list), Dispatch Allocation, Stock at the sites (*In crates / sacks*) and the DSP Sales & Collection Report. Where crates and sacks are counted together, the heading reads **Crates / sacks**.
+- **U/M Set List:** the unit option is now **Varies (crate / sack)**, and units that vary are listed with *(varies)*. Any set of your own works the same way: a varying unit named *Sack* (or coded `SCK`) is read as sacks, any other as crates.
+- The demo company has an item kept in sacks, **FET-SK Chicken Feet, Frozen, Sack**, received from Northfield Poultry Corp. today and partly dispatched to the Naga Outlet.
+- The User's Manual: *Kilos and sacks* in chapter 8 (Distribution and Crates), the zero-balance filter under *Placing a request*, and the U/M Set List in chapter 7.
+
+### Updating from v13
 
 No database update: copy the new program files over the old ones (back up first). `2027_06_14_dispatch_requests.sql` (v12) must be in already; **Database updates** shows it if it is not.
 

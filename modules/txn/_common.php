@@ -34,7 +34,9 @@ function line_qty(array $l): string
         return qty((float)($l['crate_count'] ?? 0) ?: (float)$l['uom_qty']) . ' ' . h((string)$l['unit']) . ' <span class="text-muted small">= ' . qty($l['qty']) . ' ' . h($base) . '</span>';
     }
     if ((int)($l['crate_count'] ?? 0) > 0) {
-        return qty($l['qty']) . (!empty($l['unit']) ? ' ' . h($l['unit']) : '') . ' <span class="text-muted small">from ' . (int)$l['crate_count'] . ' crate' . ((int)$l['crate_count'] === 1 ? '' : 's') . '</span>';
+        // v14: "from 2 crates" or "from 2 sacks"
+        $w = strtolower(Crates::word(!empty($l['item_id']) ? (int)$l['item_id'] : null, (int)$l['crate_count'] !== 1));
+        return qty($l['qty']) . (!empty($l['unit']) ? ' ' . h($l['unit']) : '') . ' <span class="text-muted small">from ' . (int)$l['crate_count'] . ' ' . h($w) . '</span>';
     }
     $entered = (float)($l['uom_qty'] ?? 0);
     $q = abs($entered) > 0.000001 ? $entered : (float)($l['qty'] ?? 0);
@@ -528,8 +530,10 @@ function crate_notes(int $txnId): array
     foreach (Crates::forTxn($txnId) as $lineId => $rows) {
         $base = '';
         $parts = [];
+        $itemId = 0;
         foreach ($rows as $r) {
-            $base = $base ?: Crates::baseUnit((int)DB::value('SELECT item_id FROM crates WHERE id = :c', ['c' => $r['crate_id']]));
+            $itemId = $itemId ?: (int)DB::value('SELECT item_id FROM crates WHERE id = :c', ['c' => $r['crate_id']]);
+            $base = $base ?: Crates::baseUnit($itemId);
             $exp = $r['expiry_date'] ? ', exp. ' . fdate($r['expiry_date']) : '';
             if (in_array($r['kind'], ['sale', 'shrink', 'shortage'], true) && !(int)$r['whole']) {
                 $parts[] = $r['crate_no'] . ' (' . qty($r['qty']) . ' of ' . qty($r['qty_in']) . ' ' . $base . $exp . ')';
@@ -543,7 +547,8 @@ function crate_notes(int $txnId): array
                 $parts[] = $r['crate_no'] . ' (' . qty($r['qty']) . ' ' . $base . $exp . ')';
             }
         }
-        $out[(int)$lineId] = (count($rows) === 1 ? 'Crate ' : 'Crates ') . implode(', ', $parts);
+        // v14: "Crates 202, 203" or "Sacks 202, 203", as the item's container is named
+        $out[(int)$lineId] = Crates::word($itemId ?: null, count($rows) !== 1) . ' ' . implode(', ', $parts);
     }
     return $out;
 }

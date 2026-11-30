@@ -13,6 +13,11 @@
   const foot = grid.querySelector('[data-drq-totals]');
   const find = form.querySelector('[data-drq-find]');
   const only = form.querySelector('[data-drq-only]');
+  // v14: "Do not show items with zero balance", ticked unless this browser was told otherwise
+  const nonzero = form.querySelector('[data-drq-nonzero]');
+  if (nonzero) {
+    try { const kept = localStorage.getItem('drq.nonzero'); if (kept !== null) nonzero.checked = kept === '1'; } catch (e) { /* no storage */ }
+  }
   const empty = form.querySelector('[data-drq-empty]');
   const summary = form.querySelector('[data-drq-summary]');
   const rows = Array.prototype.slice.call(tbody.querySelectorAll('tr.drq-row'));
@@ -23,7 +28,7 @@
   };
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const whCount = grid.querySelectorAll('thead .drq-h2 th').length;
-  const unitName = (u) => ({ kg: 'Kilos', crates: 'Crates', pack: 'Packs', pc: 'Pieces', box: 'Boxes', sack: 'Sacks', dz: 'Dozens', bundle: 'Bundles', L: 'Liters' }[u] || u);
+  const unitName = (u) => ({ kg: 'Kilos', crates: 'Crates', sacks: 'Sacks', pack: 'Packs', pc: 'Pieces', box: 'Boxes', sack: 'Sacks of 25 kg', dz: 'Dozens', bundle: 'Bundles', L: 'Liters' }[u] || (u.charAt(0).toUpperCase() + u.slice(1)));
 
   /** a line asking for more than is left, or for part of a crate / box */
   const check = (tr) => {
@@ -59,7 +64,8 @@
       t.req += num(tr.querySelector('.drq-c-req input').value);
     });
     // kilos and crates first, as on the paper form, then the other base units, then the bigger units asked for
-    order.sort((a, b) => { const r = (u) => (u === 'kg' ? 0 : (u === 'crates' ? 1 : (by[u].big ? 3 : 2))); return r(a) - r(b) || a.localeCompare(b); });
+    // (crates, then sacks: the containers of weight that varies, counted one by one)
+    order.sort((a, b) => { const r = (u) => (u === 'kg' ? 0 : (u === 'crates' ? 1 : (u === 'sacks' ? 1.5 : (by[u].big ? 3 : 2)))); return r(a) - r(b) || a.localeCompare(b); });
     const shown = order.filter((u) => !by[u].big || by[u].req > 0);
     const dash = '<span class="drq-tot-na" title="Counted in the base unit">-</span>';
     foot.innerHTML = shown.map((u, i) => {
@@ -84,26 +90,33 @@
     const q = find ? find.value.trim().toLowerCase() : '';
     const words = q ? q.split(/\s+/) : [];
     const mine = only && only.checked;
+    const noZero = nonzero && nonzero.checked;
     let shown = 0;
-    const byItem = {};
+    const byItem = {}, hasBal = {};
     rows.forEach((tr) => {
       const text = tr.dataset.find || '';
-      if (!(tr.dataset.item in byItem)) byItem[tr.dataset.item] = false;
+      if (!(tr.dataset.item in byItem)) { byItem[tr.dataset.item] = false; hasBal[tr.dataset.item] = false; }
       if (num(tr.querySelector('.drq-c-req input').value) > 0) byItem[tr.dataset.item] = true;
+      // an item has a balance when any of its units has something left to request
+      const bal = tr.querySelector('.drq-c-bal');
+      if (bal && num(bal.dataset.v) > 0.00005) hasBal[tr.dataset.item] = true;
       tr._match = words.every((w) => text.indexOf(w) >= 0);
     });
     let cat = null, catShown = 0;
     const closeCat = () => { if (cat) cat.hidden = catShown === 0; };
     Array.prototype.forEach.call(tbody.children, (tr) => {
       if (tr.hasAttribute('data-cat')) { closeCat(); cat = tr; catShown = 0; return; }
-      const show = tr._match && (!mine || byItem[tr.dataset.item]);
+      const asked = byItem[tr.dataset.item];
+      const show = tr._match && (!mine || asked) && (!noZero || asked || hasBal[tr.dataset.item]);
       tr.hidden = !show;
       if (show) { shown++; catShown++; }
     });
     closeCat();
     if (empty) {
       empty.hidden = shown > 0;
-      empty.textContent = mine && !words.length ? 'Nothing requested yet: type the quantities in Place request.' : 'No item matches.';
+      empty.textContent = mine && !words.length ? 'Nothing requested yet: type the quantities in Place request.'
+        : (noZero && !words.length ? 'No item has a balance left to request. Untick "Do not show items with zero balance" to see every item.'
+          : (noZero ? 'No item with a balance matches. Untick "Do not show items with zero balance" to look among every item.' : 'No item matches.'));
     }
   };
 
@@ -118,6 +131,12 @@
     find.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
   }
   if (only) only.addEventListener('change', filter);
+  if (nonzero) {
+    nonzero.addEventListener('change', () => {
+      try { localStorage.setItem('drq.nonzero', nonzero.checked ? '1' : '0'); } catch (e) { /* no storage */ }
+      filter();
+    });
+  }
 
   // Enter moves to the next request box instead of sending the form
   tbody.addEventListener('keydown', (e) => {

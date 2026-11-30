@@ -36,7 +36,7 @@ handle_post(function () use (&$edit, $pageKey) {
         $variable = !empty($r['variable']);
         $factor = $variable ? 1.0 : to_num($r['factor'] ?? 0);
         if ($factor <= 0) {
-            fail('Every unit needs how many ' . $base . ' it contains (a number greater than zero), or tick "Varies (crate)" for a crate whose ' . $base . ' differ from crate to crate.');
+            fail('Every unit needs how many ' . $base . ' it contains (a number greater than zero), or tick "Varies (crate / sack)" for a crate or a sack whose ' . $base . ' differ from one to the next.');
         }
         if (strcasecmp($code, $base) === 0) {
             fail('The unit "' . $code . '" is the base unit; it is already on the list.');
@@ -53,7 +53,7 @@ handle_post(function () use (&$edit, $pageKey) {
         ];
     }
     if (count(array_filter($rows, fn($r) => $r['variable'])) > 1) {
-        fail('A U/M set can have one crate unit only.');
+        fail('A U/M set can have one unit whose ' . $base . ' vary (a crate or a sack) only.');
     }
 
     $setId = DB::tx(function () use (&$edit, $name, $base, $kind, $rows, $pageKey) {
@@ -110,7 +110,7 @@ handle_post(function () use (&$edit, $pageKey) {
         DB::run('UPDATE items SET unit = :u WHERE uom_set_id = :s', ['u' => $base, 's' => $setId]);
 
         $after = ['name' => $name, 'base_unit' => $base, 'kind' => $kind,
-            'units' => array_map(fn($r) => $r['code'] . ' = ' . ($r['variable'] ? 'varies (crate)' : $r['factor'] . ' ' . $base), array_values($rows))];
+            'units' => array_map(fn($r) => $r['code'] . ' = ' . ($r['variable'] ? 'varies (crate / sack)' : $r['factor'] . ' ' . $base), array_values($rows))];
         Audit::log($edit ? 'edit' : 'create', 'inv', 'uom_set', $setId, $name, [$edit ? 'after' : 'snapshot' => $after, 'page_key' => $pageKey]);
         return $setId;
     });
@@ -121,7 +121,7 @@ handle_post(function () use (&$edit, $pageKey) {
 
 $sets = DB::all('SELECT s.*, (SELECT COUNT(*) FROM uom_units u WHERE u.set_id = s.id) AS units,
                         (SELECT COUNT(*) FROM items i WHERE i.uom_set_id = s.id) AS items,
-                        (SELECT GROUP_CONCAT(CASE WHEN u.is_variable = 1 THEN CONCAT(u.code, " (crate)") ELSE u.code END ORDER BY u.is_base DESC, u.factor SEPARATOR ", ") FROM uom_units u WHERE u.set_id = s.id) AS codes
+                        (SELECT GROUP_CONCAT(CASE WHEN u.is_variable = 1 THEN CONCAT(u.code, " (varies)") ELSE u.code END ORDER BY u.is_base DESC, u.factor SEPARATOR ", ") FROM uom_units u WHERE u.set_id = s.id) AS codes
                    FROM uom_sets s ORDER BY s.name');
 $canEdit = Access::can($pageKey, $edit ? 'edit' : 'create');
 $extra = $edit ? [] : [['code' => '', 'name' => '', 'factor' => '']];
@@ -145,14 +145,15 @@ layout_start('U/M Set List', ['actions' => page_link('inv.items', [], 'Item List
 ?>
 <p class="text-muted small">Stock, costs and reports are always kept in the <strong>base unit</strong>. A document line can be entered in any
   unit of the set: the quantity is multiplied by the number of base units it contains and the price is divided by it, so a case of 12 at
-  1,200.00 is stored as 12 pieces at 100.00 each. A <strong>crate</strong> is different: tick <em>Varies (crate)</em> and every crate is
-  received with its own number, heads, weight and dates, followed in the Crate Center, and sold whole or by the kilo out of it.</p>
+  1,200.00 is stored as 12 pieces at 100.00 each. A <strong>crate</strong> or a <strong>sack</strong> is different: tick <em>Varies (crate / sack)</em>
+  and every crate or sack is received with its own number, weight and dates (and heads for a crate), followed in the Crate Center, and sold
+  whole or by the kilo out of it. The sets <em>Kilos and crates</em> and <em>Kilos and sacks</em> are ready to use.</p>
 <div class="row g-3">
   <div class="col-lg-6"><div class="card"><div class="table-responsive"><table class="table table-sm table-hover mb-0">
     <thead><tr><th>Set</th><th>Kind</th><th>Base unit</th><th>Units</th><th class="num">Items</th><th></th></tr></thead>
     <?php foreach ($sets as $s): ?>
       <tr class="<?= (int)$s['is_active'] ? '' : 'text-muted' ?>">
-        <td><?= h($s['name']) ?><?= (int)$s['is_active'] ? '' : ' <span class="badge text-bg-secondary">inactive</span>' ?></td>
+        <td><?= h($s['name']) ?><?= (int)$s['is_active'] ? '' : ' <span class="text-muted small">(inactive)</span>' ?></td>
         <td class="small"><?= h(Uom::KINDS[$s['uom_kind']] ?? $s['uom_kind']) ?></td>
         <td><?= h($s['base_unit']) ?></td>
         <td class="small"><?= h((string)$s['codes']) ?></td>
@@ -176,15 +177,15 @@ layout_start('U/M Set List', ['actions' => page_link('inv.items', [], 'Item List
         <hr>
         <div class="small text-muted mb-1">Other units in this set — how many <span class="base-unit"><?= h($baseCode) ?></span> each one contains.</div>
         <table class="table table-sm" id="umTable">
-          <thead><tr><th>Unit</th><th>Description</th><th class="num">= how many <span class="base-unit"><?= h($baseCode) ?></span></th><th>Varies (crate)</th><th></th></tr></thead>
+          <thead><tr><th>Unit</th><th>Description</th><th class="num">= how many <span class="base-unit"><?= h($baseCode) ?></span></th><th>Varies (crate / sack)</th><th></th></tr></thead>
           <tbody>
           <?php foreach ($extra as $i => $u): $isVar = !empty($u['is_variable']) || !empty($u['variable']); ?>
             <tr class="<?= $isVar ? 'um-variable' : '' ?>">
               <td><input type="hidden" name="u[<?= $i ?>][id]" value="<?= h($u['id'] ?? '') ?>">
                 <input class="form-control form-control-sm" name="u[<?= $i ?>][code]" value="<?= h($u['code'] ?? '') ?>" placeholder="box"></td>
               <td><input class="form-control form-control-sm" name="u[<?= $i ?>][name]" value="<?= h($u['name'] ?? '') ?>" placeholder="Box of 12"></td>
-              <td><input class="form-control form-control-sm text-end" name="u[<?= $i ?>][factor]" value="<?= h(!$isVar && isset($u['factor']) && $u['factor'] !== '' ? rtrim(rtrim(number_format(to_num($u['factor']), 6, '.', ''), '0'), '.') : '') ?>"<?= $isVar ? ' disabled placeholder="each crate"' : '' ?>></td>
-              <td class="text-center"><input type="checkbox" class="form-check-input um-var" name="u[<?= $i ?>][variable]" value="1"<?= $isVar ? ' checked' : '' ?> title="A crate: the weight differs from crate to crate"></td>
+              <td><input class="form-control form-control-sm text-end" name="u[<?= $i ?>][factor]" value="<?= h(!$isVar && isset($u['factor']) && $u['factor'] !== '' ? rtrim(rtrim(number_format(to_num($u['factor']), 6, '.', ''), '0'), '.') : '') ?>"<?= $isVar ? ' disabled placeholder="each one"' : '' ?>></td>
+              <td class="text-center"><input type="checkbox" class="form-check-input um-var" name="u[<?= $i ?>][variable]" value="1"<?= $isVar ? ' checked' : '' ?> title="A crate or a sack: what it holds differs from one to the next"></td>
               <td><button type="button" class="btn btn-sm btn-link text-danger p-0" onclick="this.closest('tr').remove()"><i class="bi bi-x-lg"></i></button></td>
             </tr>
           <?php endforeach; ?>
@@ -194,7 +195,7 @@ layout_start('U/M Set List', ['actions' => page_link('inv.items', [], 'Item List
           <td><input type="hidden" name="u[__i__][id]" value=""><input class="form-control form-control-sm" name="u[__i__][code]" placeholder="box"></td>
           <td><input class="form-control form-control-sm" name="u[__i__][name]" placeholder="Box of 12"></td>
           <td><input class="form-control form-control-sm text-end" name="u[__i__][factor]"></td>
-          <td class="text-center"><input type="checkbox" class="form-check-input um-var" name="u[__i__][variable]" value="1" title="A crate: the weight differs from crate to crate"></td>
+          <td class="text-center"><input type="checkbox" class="form-check-input um-var" name="u[__i__][variable]" value="1" title="A crate or a sack: what it holds differs from one to the next"></td>
           <td><button type="button" class="btn btn-sm btn-link text-danger p-0" onclick="this.closest('tr').remove()"><i class="bi bi-x-lg"></i></button></td></tr></template>
         <button type="button" class="btn btn-sm btn-outline-secondary" id="umAdd"><i class="bi bi-plus"></i> Add unit</button>
         <div class="row g-2 mt-2">
@@ -218,12 +219,12 @@ layout_start('U/M Set List', ['actions' => page_link('inv.items', [], 'Item List
   if (add) add.addEventListener('click', function () {
     tb.insertAdjacentHTML('beforeend', t.innerHTML.replace(/__i__/g, 'n' + Date.now()));
   });
-  // a crate unit has no fixed number of base units: its box is switched off while "Varies (crate)" is ticked
+  // a crate or sack unit has no fixed number of base units: its box is switched off while "Varies (crate / sack)" is ticked
   if (tb) tb.addEventListener('change', function (e) {
     if (!e.target.classList.contains('um-var')) return;
     var tr = e.target.closest('tr'), f = tr.querySelector('input[name$="[factor]"]');
     tr.classList.toggle('um-variable', e.target.checked);
-    if (f) { f.disabled = e.target.checked; f.placeholder = e.target.checked ? 'each crate' : ''; if (e.target.checked) f.value = ''; }
+    if (f) { f.disabled = e.target.checked; f.placeholder = e.target.checked ? 'each one' : ''; if (e.target.checked) f.value = ''; }
   });
   var base = document.getElementById('baseUnit');
   if (base) base.addEventListener('input', function () {

@@ -29,8 +29,9 @@ handle_post(function () use ($pageKey) {
         fail('Tick the crates to convert.');
     }
     $note = mb_substr(trim((string)p('note')), 0, 200);
+    $what = Crates::countText($ids);   // v14: crates and sacks counted apart (read before they are converted)
     $n = Crates::convert($ids, $note, pdate('convert_date') ?: today());
-    flash('success', $n . ' crate' . ($n === 1 ? '' : 's') . ' converted: what was left in ' . ($n === 1 ? 'it is' : 'them is') . ' now loose stock, sold by the kilo.');
+    flash('success', ($n === count($ids) ? ucfirst($what) : $n . ' crate' . ($n === 1 ? '' : 's')) . ' converted: what was left in ' . ($n === 1 ? 'it is' : 'them is') . ' now loose stock, sold by the kilo.');
     redirect(url($pageKey, ['site_id' => pint('site_id'), 'item_id' => pint('item_id')]));
 });
 
