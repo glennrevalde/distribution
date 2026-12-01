@@ -137,7 +137,18 @@ The system serves any number of companies. Each has its **own database**, so no 
 
 The User's Manual (Help button on every page) has a chapter on all of this: **8. Distribution and Crates**.
 
-### Updating from the previous version (v17)
+### Updating from the previous version (v18)
+
+No database update: copy the new program files over the old ones (back up first). Nothing changes in the tables (MySQL 5.5 as before). If you are coming from v15 or earlier, run the v16 database update below too.
+
+What is new:
+
+- **Fixed: the POS Register now counts the stock in crates.** With production and expiry dates followed, an item kept in crates was listed at the register with only the loose kilos of each date group (a van with 81.52 kg in the Inventory Center showed 35.1 kg), and a date group held only in crates was not offered at all, until the crates were converted to kilos. Each date group is now listed with all its stock at the counter, in crates and loose, as the Inventory Center counts it, and says how much of it is in crates (*stock 60 (45.85 kg in 3 crates)*); a group held only in crates is listed too. Choosing a group with more than its loose kilos opens the crate window with that group's crates first and the kilos already taken from them; a line sold from crates shows their expiry dates. Nothing in the stock or the books changes: it was only what the register offered.
+- **DSP Sales & Collection Report: one, two or all DSPs and sales representatives.** The DSP / cashier box is now a list of tick boxes (**All DSPs and sales representatives**, a tick for each group, a tick for each person). Two or more ticked give one report of them together: each line names whose it is, the Cash Summary is everyone's, and a **Summary by DSP / Sales Rep** gives each person's cash/GCash/bank sales, credit sales, collection, cash to remit and post-dated checks. Print prints it as shown. One person ticked gives the report as before.
+- **Post-dated checks on the DSP Sales & Collection Report.** A new box, **Post-Dated Checks Received**, lists the post-dated checks the DSP received that day (customer, bank and check number, date of the check, amount). They are not payments yet, so they are **not in the Cash Summary** (a note under it says so); each is recorded as a collection on its date, as before. One DSP's report still prints on one A4 page.
+- The User's Manual: the combined report and the post-dated checks under the DSP Sales & Collection Report (Point of Sale chapter), and the crate stock at the register under At the POS Register (Distribution chapter).
+
+### Updating from v17
 
 No database update: copy the new program files over the old ones (back up first). Nothing changes in the tables (MySQL 5.5 as before). If you are coming from v15 or earlier, run the v16 database update below too.
 

@@ -874,7 +874,7 @@
     hide();
   }
 
-  window.CrateWindow = { open, fq, figToQty, isWeight };
+  window.CrateWindow = { open, fq, figToQty, isWeight, fdate };
 
   // ------------------------------------------------------------------ the line grids of the transaction forms
   function initGrid(table) {

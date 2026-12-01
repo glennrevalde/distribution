@@ -433,31 +433,59 @@ $items = DB::all("SELECT i.id, i.code, i.barcode, i.name, i.sales_price, i.item_
                    WHERE i.is_active = 1 AND i.item_type IN ('inventory','assembly','non_inventory','service','other_charge'" . (ItemGroups::ready() ? ",'group'" : '') . ")$fbWhere
                    ORDER BY " . ($fbMode ? 'i.fb_sort, i.name' : 'i.code'), ['s' => $siteId] + $fbParams);
 $itemUnits = Uom::unitsByItem(array_map(fn($r) => (int)$r['id'], $items));
-// v43: the production / expiry date groups of the items at the counter's site: each is offered on its own in the list
-// (the FB POS takes them first in, first out)
-$itemLots = !$fbMode && Lots::on() ? Lots::forItems(array_map(fn($r) => (int)$r['id'], $items), $siteId, null, true) : [];
-// expired stock that may not be sold is not offered
-if ($itemLots && Lots::blockExpired()) {
-    foreach ($itemLots as $iid => $groups) {
-        $itemLots[$iid] = array_values(array_filter($groups, fn($g) => $g['status'] !== 'expired'));
-    }
-}
 $taxRates = Lookup::taxRates();
 $adoptGroup = ItemGroups::adopt();
 // distribution: items kept in crates, with the open crates of this counter's site (a recalled sale's own crates count back in)
 $posRecallId = gint('recall') ?: pint('recall_id');
 $crateInfo = !$fbMode && Crates::ready() ? Crates::crateItems(array_map(fn($r) => (int)$r['id'], $items)) : [];
 $crateOpen = $crateInfo ? Crates::openForItems(array_keys($crateInfo), $siteId, $posRecallId ?: null) : [];
+// v43: the production / expiry date groups of the items at the counter's site: each is offered on its own in the list
+// (the FB POS takes them first in, first out).
+// v18 (distribution): each group with ALL its stock, in crates and loose, as the Inventory Center counts it. Before,
+// an item kept in crates showed only the loose kilos of each group, and a group held in crates was not offered at all.
+// For such an item each group also carries its loose part ('lq': what a line with no crate may take), what its crates
+// hold ('cq') and how many crates ('cn'); kilos beyond the loose part are sold from the crates.
+$itemLots = !$fbMode && Lots::on() ? Lots::forItems(array_map(fn($r) => (int)$r['id'], $items), $siteId) : [];
+$itemLooseLots = [];
+if ($itemLots && $crateInfo) {
+    foreach (Lots::forItems(array_keys($crateInfo), $siteId, null, true) as $iid => $groups) {
+        foreach ($groups as $g) {
+            $itemLooseLots[$iid][$g['key']] = (float)$g['qty'];
+        }
+    }
+}
+$crateCount = [];      // item => date group => open crates holding some of it (a crate with two dates counts in both)
+foreach ($crateOpen as $iid => $list) {
+    foreach ($list as $c) {
+        $keys = !empty($c['parts']) ? array_map(fn($pt) => Lots::key($pt['prod'] ?: null, $pt['exp'] ?: null), $c['parts']) : [Lots::key($c['prod'] ?: null, $c['exp'] ?: null)];
+        foreach (array_unique($keys) as $k) {
+            $crateCount[$iid][$k] = ($crateCount[$iid][$k] ?? 0) + 1;
+        }
+    }
+}
+// expired stock that may not be sold is not offered
+if ($itemLots && Lots::blockExpired()) {
+    foreach ($itemLots as $iid => $groups) {
+        $itemLots[$iid] = array_values(array_filter($groups, fn($g) => $g['status'] !== 'expired'));
+    }
+}
 // v44: the items that keep production and expiry dates: a sale takes at most the balance of each date group
 $lotTrackedPos = Lots::on() ? Lots::trackedIds(array_map(fn($r) => (int)$r['id'], $items)) : [];
-$itemsJs = array_map(function ($r) use ($itemUnits, $taxRates, $adoptGroup, $fbMode, $itemLots, $lotTrackedPos, $crateInfo, $crateOpen) {
+$itemsJs = array_map(function ($r) use ($itemUnits, $taxRates, $adoptGroup, $fbMode, $itemLots, $itemLooseLots, $crateCount, $lotTrackedPos, $crateInfo, $crateOpen) {
     $row = ['id' => (int)$r['id'], 'code' => $r['code'], 'barcode' => $r['barcode'], 'name' => $r['name'], 'label' => item_label($r['code'], $r['name']), 'price' => (float)$r['sales_price'],
         'tax' => (float)$r['tax_rate'], 'stock' => in_array($r['item_type'], ['inventory', 'assembly'], true) ? (float)$r['on_hand'] : null,
         'units' => count($itemUnits[(int)$r['id']] ?? []) > 1 ? $itemUnits[(int)$r['id']] : []];
     // (stock with no dates only: nothing to choose, the item is listed as before)
     if (!empty($itemLots[(int)$r['id']]) && array_filter($itemLots[(int)$r['id']], fn($g) => $g['prod'] || $g['exp'])) {
-        $row['lots'] = array_map(fn($g) => ['key' => $g['key'], 'label' => $g['label'], 'qty' => $g['qty'], 'status' => $g['status'], 'days' => $g['days'],
-            'text' => Lots::pickText($g, false)], $itemLots[(int)$r['id']]);
+        $iid = (int)$r['id'];
+        $row['lots'] = array_map(function ($g) use ($iid, $crateInfo, $itemLooseLots, $crateCount) {
+            $one = ['key' => $g['key'], 'label' => $g['label'], 'qty' => $g['qty'], 'status' => $g['status'], 'days' => $g['days'], 'text' => Lots::pickText($g, false)];
+            if (isset($crateInfo[$iid])) {
+                $lq = min((float)$g['qty'], (float)($itemLooseLots[$iid][$g['key']] ?? 0.0));
+                $one += ['lq' => round($lq, 4), 'cq' => round(max(0.0, (float)$g['qty'] - $lq), 4), 'cn' => (int)($crateCount[$iid][$g['key']] ?? 0)];
+            }
+            return $one;
+        }, $itemLots[$iid]);
     }
     if (isset($lotTrackedPos[(int)$r['id']])) {
         $row['track'] = 1;
@@ -710,6 +738,21 @@ if ($fbMode) {
     return out;
   };
   const lotOf = (it, key) => (it.lots || []).find(l => l.key === key) || null;
+  // v18: what of an item's stock (or of one date group of it) is in crates at this counter: " (45.85 kg in 3 crates)"
+  function inCrates(it, lot) {
+    if (!it.crate || !(it.crates || []).length) return '';
+    let q, n;
+    if (lot) { q = num(lot.cq); n = num(lot.cn); } else { q = (it.crates || []).reduce((a, c) => a + num(c.qty), 0); n = (it.crates || []).length; }
+    if (q <= 0.00005 || n < 1) return '';
+    return ' <span class="scan-crates">(' + esc(fmtQty(r4(q))) + ' ' + esc(it.crate.base) + ' in ' + n + ' ' + esc(n === 1 ? cw(it).toLowerCase() : cw(it, true).toLowerCase()) + ')</span>';
+  }
+  // v18: the loose kilos of an item (or of one date group of it) not yet on a line of this sale without a crate
+  function looseLeftOf(it, lotKey) {
+    const g = lotKey ? lotOf(it, lotKey) : null;
+    const have = g && g.lq !== undefined ? num(g.lq) : num(it.loose);
+    const used = cart.filter((c) => c.item_id === it.id && !(c.crates || []).length && (!g || String(c.lot || '') === String(lotKey))).reduce((a, c) => a + num(c.qty), 0);
+    return r4(have - used);
+  }
   const lotText = (l) => l.text || l.label;
   function matches(q) {
     const low = q.trim().toLowerCase();
@@ -744,7 +787,7 @@ if ($fbMode) {
       sugBox.innerHTML = sug.map(({ it, lot }, i) =>
         '<div class="scan-opt' + (lot ? ' has-lot lot-' + lot.status : '') + '" role="option" data-i="' + i + '">'
         + '<span class="scan-text"><span class="scan-name">' + markUp(it.name, words) + '</span>'
-        + '<span class="scan-sub">' + markUp(it.code, words) + (lot ? ', stock ' + esc(lot.qty) : (it.stock !== null ? ', stock ' + esc(it.stock) : '')) + '</span>'
+        + '<span class="scan-sub">' + markUp(it.code, words) + (lot ? ', stock ' + esc(fmtQty(num(lot.qty))) : (it.stock !== null ? ', stock ' + esc(fmtQty(num(it.stock))) : '')) + inCrates(it, lot) + '</span>'
         + (lot ? '<span class="scan-lot"><i class="bi bi-calendar2-week"></i> ' + esc(lotText(lot)) + '</span>' : '') + '</span>'
         + '<span class="scan-price">' + fmt(priceOf(it)) + '</span></div>').join('');
     }
@@ -853,7 +896,8 @@ if ($fbMode) {
       let max;
       if (c.lot) {
         const g = lotOf(it, c.lot);
-        max = (g ? num(g.qty) : 0) - (used[key] || 0);
+        // v18: of a group partly in crates, a line with no crate takes the loose part; the crates are sold from their own lines
+        max = (g ? num(g.lq !== undefined && !(c.crates || []).length ? g.lq : g.qty) : 0) - (used[key] || 0);
       } else {
         let named = 0;
         cart.forEach((x) => { if (x.item_id === c.item_id && x.lot) named += num(x.qty) * factorOf(it, x); });
@@ -863,7 +907,7 @@ if ($fbMode) {
       if (num(c.qty) * f > max + 0.00005) {
         const g = c.lot ? lotOf(it, c.lot) : null;
         c.qty = r4(Math.floor(max / f * 10000) / 10000);
-        notes.push(it.code + ': only ' + r4(max) + (g ? ' left with ' + g.label + '. Add the rest from another date group.' : ' left at this counter.'));
+        notes.push(it.code + ': only ' + r4(max) + (g ? (g.lq !== undefined && num(g.cq) > 0.00005 ? ' loose left with ' + g.label + '. Sell the rest from its ' + cw(it, true).toLowerCase() + '.' : ' left with ' + g.label + '. Add the rest from another date group.') : ' left at this counter.'));
       }
       used[key] = (used[key] || 0) + num(c.qty) * f;
     });
@@ -885,12 +929,22 @@ if ($fbMode) {
         : '';
       const tr = document.createElement('tr');
       const lot = c.lot ? lotOf(it, c.lot) : null;
-      const lotLine = c.lot ? `<div class="small pos-lot lot-${lot ? lot.status : 'ok'}"><i class="bi bi-calendar2-week"></i> ${esc(lot ? lotText(lot) : c.lot.replace('|', ' / '))}</div>` : ((it.lots || []).length ? '<div class="small text-muted pos-lot">Oldest dates first</div>' : '');
       const crateList = c.crates || [];
+      // v18: a line sold from crates carries the expiry dates of its crates (not "oldest dates first")
+      const crateExp = [];
+      crateList.forEach((x) => {
+        const k = (it.crates || []).find((y) => String(y.id) === String(x.id));
+        ((k && k.parts && k.parts.length) ? k.parts : (k ? [k] : [])).forEach((pt) => { if (pt.exp && crateExp.indexOf(pt.exp) < 0) crateExp.push(pt.exp); });
+      });
+      crateExp.sort();
+      const fd = (d) => (window.CrateWindow && window.CrateWindow.fdate ? window.CrateWindow.fdate(d) : d);
+      const lotLine = c.lot ? `<div class="small pos-lot lot-${lot ? lot.status : 'ok'}"><i class="bi bi-calendar2-week"></i> ${esc(lot ? lotText(lot) : c.lot.replace('|', ' / '))}</div>`
+        : (crateList.length && crateExp.length ? `<div class="small pos-lot"><i class="bi bi-calendar2-week"></i> Exp. ${esc(crateExp.map(fd).join(' and '))}</div>`
+        : ((it.lots || []).length ? '<div class="small text-muted pos-lot">Oldest dates first</div>' : ''));
       const crateLine = crateList.length
         ? `<button type="button" class="pos-crates" data-crates title="Change the ${esc(cw(it, true).toLowerCase())} of this line"><i class="bi bi-boxes"></i> ${crateList.length === 1 ? esc(cw(it)) + ' ' + esc(crateList[0].no || '') : crateList.length + ' ' + esc(cw(it, true).toLowerCase())}, ${fmtQty(r4(c.qty))} ${esc(it.crate ? it.crate.base : '')}</button>`
-        : (it.crate && (it.crates || []).length ? `<button type="button" class="pos-crates is-loose" data-crates title="Sell this line from a ${esc(cw(it).toLowerCase())}">Loose, ${fmtQty(num(it.loose))} ${esc(it.crate.base)} loose here</button>` : '');
-      tr.innerHTML = `<td><div class="fw-semibold">${esc(it.name)}</div><div class="small text-muted">${esc(it.code)}${lot ? ', stock ' + lot.qty : (it.stock !== null ? ', stock ' + it.stock : '')}</div>${lotLine}${crateLine}</td>
+        : (it.crate && (it.crates || []).length ? `<button type="button" class="pos-crates is-loose" data-crates title="Sell this line from a ${esc(cw(it).toLowerCase())}">Loose, ${fmtQty(num(lot && lot.lq !== undefined ? lot.lq : it.loose))} ${esc(it.crate.base)} loose here</button>` : '');
+      tr.innerHTML = `<td><div class="fw-semibold">${esc(it.name)}</div><div class="small text-muted">${esc(it.code)}${lot ? ', stock ' + fmtQty(num(lot.qty)) : (it.stock !== null ? ', stock ' + fmtQty(num(it.stock)) : '')}${crateList.length ? '' : inCrates(it, lot)}</div>${lotLine}${crateLine}</td>
         <td><input class="form-control form-control-sm text-end${crateList.length ? ' qty-from-crates' : ''}" data-k="qty" value="${c.qty}"${crateList.length ? ' readonly title="The total of the crates: press the crates to change"' : ''}></td>
         <td>${uomCell}</td>
         <td><input class="form-control form-control-sm text-end" data-k="price" value="${c.price}"></td>
@@ -958,13 +1012,18 @@ if ($fbMode) {
   const baseUnitOf = (it) => (it.units || []).find((u) => u.base) || null;
   // v14: what the item's container is called: Crate / Crates, Sack / Sacks
   function cw(it, plural) { const c = it && it.crate; return plural ? ((c && c.many) || 'Crates') : ((c && c.one) || 'Crate'); }
-  function openCrates(it, line, need) {
+  function openCrates(it, line, need, lotKey) {
     if (!window.CrateWindow) { alert('The crate window is still loading. Try again in a moment.'); return; }
+    // v18: picked from the list as one date group: that group's crates come first (and are taken first for the kilos needed)
+    const keyOf = (c) => (c.prod || '') + '|' + (c.exp || '');
+    const inGroup = (c) => !!lotKey && (keyOf(c) === lotKey || (c.parts || []).some((pt) => (pt.prod || '') + '|' + (pt.exp || '') === lotKey));
+    const offered = cratesLeft(it, line);
+    const ordered = lotKey ? offered.filter(inGroup).concat(offered.filter((c) => !inGroup(c))) : offered;
     const crateUnit = it.crate ? String(it.crate.unit_id) : '';
     const whole = line ? String(line.uom || '') === crateUnit : !!((it.units || []).find((u) => u.sd && u.v));
     window.CrateWindow.open({ dir: 'out', title: it.code + ' ' + it.name, base: it.crate.base, one: it.crate.one, many: it.crate.many,
       sub: whole ? 'Choose the crates sold.' : 'Choose the crate the ' + it.crate.base + ' come from; what is left stays in the crate.',
-      whole, crates: cratesLeft(it, line), loose: it.loose, value: line ? JSON.stringify(line.crates || []) : '', need: need,
+      whole, crates: ordered, loose: it.loose, value: line ? JSON.stringify(line.crates || []) : '', need: need,
       onSave: (list, tot) => {
         if (line) {
           if (!list.length) { cart.splice(cart.indexOf(line), 1); render(); return; }
@@ -979,8 +1038,12 @@ if ($fbMode) {
   function add(it, q, lot) {
     if (it.crate && (it.crates || []).length) {
       const sellsCrates = !!((it.units || []).find((u) => u.sd && u.v));
-      const looseLeft = num(it.loose) - cart.filter((c) => c.item_id === it.id && !(c.crates || []).length).reduce((a, c) => a + num(c.qty), 0);
-      if (sellsCrates || q > looseLeft + 0.00005) { openCrates(it, null, q); return; }
+      // v18: a date group picked from the list: more than its loose kilos come from its crates (a group with no crate
+      // here takes what is loose; the line says when there is not enough)
+      const g = lot ? lotOf(it, lot) : null;
+      const looseLeft = looseLeftOf(it, g ? lot : null);
+      const hasCrates = !g || g.cq === undefined || num(g.cq) > 0.00005;
+      if (sellsCrates || (q > looseLeft + 0.00005 && hasCrates)) { openCrates(it, null, q, g ? lot : null); return; }
     }
     const units = it.units || [];
     const def = it.crate ? (units.filter(u => u.base)[0] || null) : (units.filter(u => u.sd)[0] || units.filter(u => u.base)[0] || null);

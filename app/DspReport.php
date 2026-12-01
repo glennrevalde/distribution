@@ -14,6 +14,11 @@ declare(strict_types=1);
  * the sales rep of the sale (a van's sales receipt), or keyed by the DSP's user with no sales rep on them. v13: a
  * cashier set up only as a POS user (not on the Sales Rep List) is a DSP too: the transactions of the user.
  * Amounts include VAT, as the customer paid them. Voided, pending and suspended transactions are left out.
+ *
+ * v18: the report of one, two or all DSPs and sales representatives at once: the sales, collections and cash summary
+ * of the people chosen together, each line naming whose it is, with a summary by DSP. The post-dated checks the DSPs
+ * received that day are listed on their own (Post-Dated Checks): they are not payments yet, so they are not in the cash
+ * summary (on its date a check is recorded as a payment, and counts then).
  */
 final class DspReport
 {
@@ -122,24 +127,66 @@ final class DspReport
         return $r;
     }
 
-    /** SQL: the transactions of the rep (t is the transactions table) */
-    private static function whose(array $rep, array &$p): string
+    /**
+     * v18: the DSPs of a choice of values: a list ("5,u9,7", or an array of them) or "all"; only values of choices() are
+     * kept, in the order of the choices. [value => pick()]
+     */
+    public static function picks($values, array $flat): array
     {
-        $parts = [];
-        if ($rep['id']) {
-            $p['dr_rep'] = $rep['id'];
-            $parts[] = '(t.terminal_id IS NULL AND t.sales_rep_id = :dr_rep)';
+        if ($values === 'all') {
+            $want = array_map('strval', array_keys($flat));      // (numeric keys come back as integers)
+        } else {
+            $want = is_array($values) ? $values : explode(',', (string)$values);
+            $want = array_map(fn($v) => trim((string)$v), $want);
         }
-        if ($rep['user_id']) {
-            $p['dr_u1'] = $rep['user_id'];
-            $p['dr_u2'] = $rep['user_id'];
-            $parts[] = '(t.terminal_id IS NOT NULL AND t.created_by = :dr_u1)';
-            $parts[] = '(t.terminal_id IS NULL AND t.sales_rep_id IS NULL AND t.created_by = :dr_u2)';
+        $out = [];
+        foreach (array_keys($flat) as $v) {
+            $v = (string)$v;
+            if (in_array($v, $want, true) && ($r = self::pick($v))) {
+                $out[$v] = $r + ['value' => $v];
+            }
+        }
+        return $out;
+    }
+
+    /** SQL: the transactions of the reps (t is the transactions table); v18: one rep or several */
+    private static function whose(array $reps, array &$p): string
+    {
+        if (isset($reps['id'])) {
+            $reps = [$reps];
+        }
+        $parts = [];
+        foreach (array_values($reps) as $i => $rep) {
+            if ($rep['id']) {
+                $p['dr_rep' . $i] = $rep['id'];
+                $parts[] = '(t.terminal_id IS NULL AND t.sales_rep_id = :dr_rep' . $i . ')';
+            }
+            if ($rep['user_id']) {
+                $p['dr_ua' . $i] = $rep['user_id'];
+                $p['dr_ub' . $i] = $rep['user_id'];
+                $parts[] = '(t.terminal_id IS NOT NULL AND t.created_by = :dr_ua' . $i . ')';
+                $parts[] = '(t.terminal_id IS NULL AND t.sales_rep_id IS NULL AND t.created_by = :dr_ub' . $i . ')';
+            }
         }
         $own = $parts ? '(' . implode(' OR ', $parts) . ')' : '1 = 0';
         [$sf, $sp] = Access::siteFilter('t.site_id', 'drs');
         $p += $sp;
         return $own . $sf;
+    }
+
+    /** v18: which of the reps a transaction is (the same rules as whose(), the first that fits); its key in $reps */
+    private static function ownerOf(array $t, array $reps)
+    {
+        $term = !empty($t['terminal_id']);
+        $rid = (int)($t['sales_rep_id'] ?? 0);
+        $by = (int)($t['created_by'] ?? 0);
+        foreach ($reps as $k => $rep) {
+            if ((!$term && $rep['id'] && $rid === (int)$rep['id'])
+                || ($rep['user_id'] && $by === (int)$rep['user_id'] && ($term || !$rid))) {
+                return $k;
+            }
+        }
+        return array_key_first($reps);
     }
 
     /** The unit a line is shown in: [qty, unit]. The unit it was sold in, or the kilos of a crate sold by weight. */
@@ -179,12 +226,25 @@ final class DspReport
         return $unit;
     }
 
-    /** Everything on the report of a rep for a date */
-    public static function build(array $rep, string $date): array
+    /**
+     * Everything on the report of a rep for a date. v18: of one rep or several ([value => pick()]): the lines of each
+     * customer kept apart by rep when there are several ('who' names the rep), with 'by_rep' (the summary by rep) and
+     * 'pdc' (the post-dated checks received).
+     */
+    public static function build(array $reps, string $date): array
     {
+        if (isset($reps['id'])) {
+            $reps = [(string)($reps['value'] ?? ($reps['id'] ?: 'u' . $reps['user_id'])) => $reps];
+        }
+        $many = count($reps) > 1;
+        $rep = reset($reps);
+        $byRep = [];
+        foreach ($reps as $k => $r) {
+            $byRep[$k] = ['name' => (string)$r['name'], 'paid' => 0.0, 'credit' => 0.0, 'collection' => 0.0, 'pdc' => 0.0, 'remit' => 0.0, 'txns' => 0];
+        }
         $p = ['dd' => $date];
-        $who = self::whose($rep, $p);
-        $lines = DB::all("SELECT t.id AS txn_id, t.txn_type, t.customer_id, l.item_id, l.qty, l.rate, l.amount, l.tax_amount, l.unit, l.uom_qty, l.uom_rate,
+        $who = self::whose($reps, $p);
+        $lines = DB::all("SELECT t.id AS txn_id, t.txn_type, t.customer_id, t.terminal_id, t.sales_rep_id, t.created_by, l.item_id, l.qty, l.rate, l.amount, l.tax_amount, l.unit, l.uom_qty, l.uom_rate,
                                  l.group_item_id, l.group_ref, l.group_qty, i.unit AS item_unit, i.item_type, c.name AS customer_name, pc.name AS parent_name,
                                  gi.unit AS group_unit
                             FROM transaction_lines l
@@ -201,6 +261,7 @@ final class DspReport
         $books = ['paid' => [], 'credit' => []];
         $groupSeen = [];
         $txns = [];
+        $txnOwner = [];
         foreach ($lines as $l) {
             $book = $l['txn_type'] === 'invoice' ? 'credit' : 'paid';
             $sgn = $l['txn_type'] === 'pos_return' ? -1 : 1;
@@ -223,17 +284,24 @@ final class DspReport
                     $unit = 'pc';
                 }
             }
-            $key = ($cid ? 'c' . $cid : 'w');
+            $owner = self::ownerOf($l, $reps);
+            if (!isset($txnOwner[(int)$l['txn_id']])) {
+                $txnOwner[(int)$l['txn_id']] = $owner;
+                $byRep[$owner]['txns']++;
+            }
+            $byRep[$owner][$book] += $amt;
+            $key = ($cid ? 'c' . $cid : 'w') . ($many ? '@' . $owner : '');
             $books[$book][$key]['name'] = $name;
+            $books[$book][$key]['who'] = $many ? (string)$reps[$owner]['name'] : '';
             $books[$book][$key]['walkin'] = !$cid;
             $u = strtolower($unit);
             $books[$book][$key]['units'][$u]['unit'] = $unit;
             $books[$book][$key]['units'][$u]['qty'] = ($books[$book][$key]['units'][$u]['qty'] ?? 0) + $q;
             $books[$book][$key]['units'][$u]['amount'] = ($books[$book][$key]['units'][$u]['amount'] ?? 0) + $amt;
         }
-        $out = ['rep' => $rep, 'date' => $date];
+        $out = ['rep' => $rep, 'reps' => $reps, 'date' => $date];
         foreach ($books as $book => $byCust) {
-            uasort($byCust, fn($a, $b) => [$a['walkin'] ? 0 : 1, strtolower($a['name'])] <=> [$b['walkin'] ? 0 : 1, strtolower($b['name'])]);
+            uasort($byCust, fn($a, $b) => [$a['walkin'] ? 0 : 1, strtolower($a['name']), strtolower($a['who'])] <=> [$b['walkin'] ? 0 : 1, strtolower($b['name']), strtolower($b['who'])]);
             $rows = [];
             $total = 0.0;
             foreach ($byCust as $c) {
@@ -246,7 +314,7 @@ final class DspReport
                     $total += $u['amount'];
                 }
                 if ($units) {
-                    $rows[] = ['name' => $c['name'], 'units' => $units, 'amount' => r2(array_sum(array_column($units, 'amount')))];
+                    $rows[] = ['name' => $c['name'], 'who' => $c['who'], 'units' => $units, 'amount' => r2(array_sum(array_column($units, 'amount')))];
                 }
             }
             $out[$book] = $rows;
@@ -255,9 +323,9 @@ final class DspReport
 
         // the collections: customers paying their accounts
         $p = ['dd' => $date];
-        $who = self::whose($rep, $p);
+        $who = self::whose($reps, $p);
         $coll = [];
-        foreach (DB::all("SELECT t.id, t.customer_id, t.total, COALESCE(pm.name, 'Other') AS method, c.name AS customer_name, pc.name AS parent_name, pm.id AS pm_id
+        foreach (DB::all("SELECT t.id, t.customer_id, t.total, t.terminal_id, t.sales_rep_id, t.created_by, COALESCE(pm.name, 'Other') AS method, c.name AS customer_name, pc.name AS parent_name, pm.id AS pm_id
                             FROM transactions t
                             LEFT JOIN payment_methods pm ON pm.id = t.payment_method_id
                             LEFT JOIN customers c ON c.id = t.customer_id
@@ -265,9 +333,12 @@ final class DspReport
                            WHERE t.txn_type = 'payment' AND t.txn_date = :dd AND t.is_voided = 0 AND t.is_pending = 0 AND $who
                            ORDER BY t.id", $p) as $r) {
             $txns[(int)$r['id']] = true;
+            $owner = self::ownerOf($r, $reps);
+            $byRep[$owner]['txns']++;
+            $byRep[$owner]['collection'] += (float)$r['total'];
             $name = $r['customer_id'] ? ($r['parent_name'] ? $r['parent_name'] . ':' . $r['customer_name'] : (string)$r['customer_name']) : 'No customer';
-            $k = strtolower($name) . '|' . $r['method'];
-            $coll[$k] ??= ['name' => $name, 'type' => (string)$r['method'], 'pm_id' => (int)$r['pm_id'], 'amount' => 0.0];
+            $k = strtolower($name) . '|' . ($many ? strtolower((string)$reps[$owner]['name']) . '|' : '') . $r['method'];
+            $coll[$k] ??= ['name' => $name, 'who' => $many ? (string)$reps[$owner]['name'] : '', 'type' => (string)$r['method'], 'pm_id' => (int)$r['pm_id'], 'amount' => 0.0];
             $coll[$k]['amount'] += (float)$r['total'];
         }
         ksort($coll);
@@ -277,22 +348,28 @@ final class DspReport
         // the cash summary: how the paid sales and the collections came in, by payment type
         $by = [];
         $p = ['dd' => $date];
-        $who = self::whose($rep, $p);
-        foreach (DB::all("SELECT pt.payment_method_id AS pm, SUM(CASE WHEN t.txn_type = 'pos_return' THEN -pt.amount ELSE pt.amount END) AS amt
+        $who = self::whose($reps, $p);
+        foreach (DB::all("SELECT pt.payment_method_id AS pm, t.terminal_id, t.sales_rep_id, t.created_by,
+                                 SUM(CASE WHEN t.txn_type = 'pos_return' THEN -pt.amount ELSE pt.amount END) AS amt
                             FROM pos_tenders pt JOIN transactions t ON t.id = pt.txn_id
                            WHERE t.txn_type IN ('pos_sale', 'pos_return') AND t.txn_date = :dd AND t.is_voided = 0 AND t.is_pending = 0 AND t.status <> 'suspended' AND $who
-                           GROUP BY pt.payment_method_id", $p) as $r) {
+                           GROUP BY pt.payment_method_id, t.terminal_id, t.sales_rep_id, t.created_by", $p) as $r) {
             $by[(int)$r['pm']]['sales'] = ($by[(int)$r['pm']]['sales'] ?? 0) + (float)$r['amt'];
+            $byRep[self::ownerOf($r, $reps)]['remit'] += (float)$r['amt'];
         }
         $p = ['dd' => $date];
-        $who = self::whose($rep, $p);
-        foreach (DB::all("SELECT COALESCE(t.payment_method_id, 0) AS pm, SUM(t.total) AS amt FROM transactions t
+        $who = self::whose($reps, $p);
+        foreach (DB::all("SELECT COALESCE(t.payment_method_id, 0) AS pm, t.terminal_id, t.sales_rep_id, t.created_by, SUM(t.total) AS amt FROM transactions t
                            WHERE t.txn_type = 'sales_receipt' AND t.txn_date = :dd AND t.is_voided = 0 AND t.is_pending = 0 AND $who
-                           GROUP BY COALESCE(t.payment_method_id, 0)", $p) as $r) {
+                           GROUP BY COALESCE(t.payment_method_id, 0), t.terminal_id, t.sales_rep_id, t.created_by", $p) as $r) {
             $by[(int)$r['pm']]['sales'] = ($by[(int)$r['pm']]['sales'] ?? 0) + (float)$r['amt'];
+            $byRep[self::ownerOf($r, $reps)]['remit'] += (float)$r['amt'];
         }
         foreach ($out['collections'] as $c) {
             $by[$c['pm_id']]['collection'] = ($by[$c['pm_id']]['collection'] ?? 0) + $c['amount'];
+        }
+        foreach ($byRep as $k => $b) {
+            $byRep[$k]['remit'] += $b['collection'];
         }
         $methods = DB::all("SELECT id, name, method_type, is_active, show_in_pos FROM payment_methods
                              ORDER BY FIELD(method_type, 'cash', 'ewallet', 'bank_transfer', 'check', 'card', 'voucher', 'other'), name");
@@ -321,6 +398,60 @@ final class DspReport
             'total' => r2(array_sum(array_column($summary, 'total'))),
         ];
         $out['txn_count'] = count($txns);
+
+        // v18: the post-dated checks the DSPs received this day: listed, not in the cash summary (not payments yet)
+        $out['pdc'] = self::pdc($reps, $date);
+        $out['pdc_total'] = r2(array_sum(array_column($out['pdc'], 'amount')));
+        foreach ($out['pdc'] as $c) {
+            $byRep[$c['owner']]['pdc'] += (float)$c['amount'];
+        }
+        if ($many) {
+            foreach ($out['pdc'] as &$c) {
+                $c['who'] = (string)$reps[$c['owner']]['name'];
+            }
+            unset($c);
+        }
+        $out['by_rep'] = array_map(fn($b) => ['name' => $b['name'], 'paid' => r2($b['paid']), 'credit' => r2($b['credit']), 'collection' => r2($b['collection']),
+            'pdc' => r2($b['pdc']), 'remit' => r2($b['remit']), 'txns' => $b['txns']], $byRep);
+        return $out;
+    }
+
+    /**
+     * v18: the post-dated checks (dated after the day they were received) the reps received on a date, at a POS counter or
+     * on Receive Payments: by the reps' users. [customer, check (bank no., dated), check_date, amount, owner, status]
+     */
+    public static function pdc(array $reps, string $date): array
+    {
+        if (!Checks::ready()) {
+            return [];
+        }
+        $users = [];
+        foreach ($reps as $k => $r) {
+            if (!empty($r['user_id']) && !isset($users[(int)$r['user_id']])) {
+                $users[(int)$r['user_id']] = $k;
+            }
+        }
+        if (!$users) {
+            return [];
+        }
+        [$in, $p] = DB::in('dpu', array_keys($users));
+        $p['dd'] = $date;
+        [$sf, $sp] = Access::siteFilter('c.site_id', 'dps');
+        $p += $sp;
+        $out = [];
+        foreach (DB::all("SELECT c.*, cu.name AS customer_name, pc.name AS parent_name FROM customer_checks c
+                            JOIN customers cu ON cu.id = c.customer_id LEFT JOIN customers pc ON pc.id = cu.parent_id
+                            LEFT JOIN transactions t ON t.id = c.payment_txn_id
+                           WHERE c.received_date = :dd AND c.check_date > c.received_date AND c.created_by IN $in
+                             AND (c.payment_txn_id IS NULL OR t.is_voided = 0)$sf
+                           ORDER BY cu.name, c.check_date, c.id", $p) as $c) {
+            $out[] = [
+                'id' => (int)$c['id'], 'name' => $c['parent_name'] ? $c['parent_name'] . ':' . $c['customer_name'] : (string)$c['customer_name'],
+                'check' => Checks::describe($c), 'bank' => (string)$c['bank'], 'check_no' => (string)$c['check_no'], 'check_date' => (string)$c['check_date'],
+                'amount' => r2((float)$c['amount']), 'owner' => $users[(int)$c['created_by']], 'who' => '', 'status' => Checks::statusText(Checks::status($c)),
+                'ack' => Checks::ackNo((int)$c['id']),
+            ];
+        }
         return $out;
     }
 }

@@ -1015,6 +1015,10 @@ td.tr-avail.has-qty-tip:focus-visible { outline: 2px solid var(--cold); outline-
 .qty-tooltip .tooltip-inner { text-align: left; padding: .55rem .7rem; font-size: .8rem; line-height: 1.45; border-radius: 8px; box-shadow: 0 14px 30px -14px rgba(6, 22, 34, .6); }
 .qty-tooltip .qt-title { font-weight: 700; color: #fff; margin-bottom: .2rem; }
 .qty-tooltip .qt-line { color: var(--rail-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* v18: POS Register: the kilos of an item (or of a date group) in crates at the counter */
+.scan-opt .scan-crates { color: var(--crate-deep, #8a5a14); font-weight: 600; white-space: nowrap; }
+.scan-opt.is-hi .scan-crates { color: inherit; }
+#cartTable .scan-crates { color: var(--crate-deep, #8a5a14); font-weight: 600; }
 /* v17: Inventory Center history: the quantity shows where the stock left from and went to */
 .inv-hist .hist-qty { cursor: help; border-bottom: 1px dashed var(--steel-2); border-radius: 2px; }
 .inv-hist .hist-qty:hover { color: var(--cold); border-bottom-color: var(--cold); }
@@ -1978,4 +1982,54 @@ body.dsr-print .dsr-sheet { background: var(--panel); padding: 1.4rem 1.6rem; bo
   .dsr-table tr.dsr-empty td { padding: 4px 5px; }
   .dsr-sign-line { border-bottom-color: #000; }
   .dsr-sign-cap, .dsr-note, .dsr-meta dt, .dsr-meta dd span { color: #000; }
+}
+
+/* v18: the report of several DSPs (whose each line is, a summary by DSP) and the post-dated checks received */
+.dsr-table td.dsr-name .dsr-who { display: block; margin-top: .1rem; font-size: .74rem; font-weight: 500; color: var(--steel); }
+.dsr-meta dd.dsr-meta-many { max-width: 26rem; }
+.dsr-meta dd .dsr-meta-names { display: block; font-size: .78rem; line-height: 1.35; }
+.dsr-pdc .dsr-h { box-shadow: inset 4px 0 0 var(--steel); }
+.dsr-pdc-table td.dsr-chk { color: var(--ink-2); }
+.dsr-pdc-table .dsr-chk-date { display: block; font-size: .76rem; color: var(--steel); }
+.dsr-byrep { margin-top: 1.1rem; }
+.dsr-byrep .dsr-h { box-shadow: inset 4px 0 0 var(--cold); }
+.dsr-byrep-scroll { overflow-x: auto; }
+.dsr-byrep-table { table-layout: auto; }
+.dsr-byrep-table thead th { white-space: nowrap; }
+.dsr-byrep-table tr.is-nil td { color: var(--steel-2); }
+.dsr-byrep-table td.dsr-nil { font-style: italic; font-size: .8rem; }
+/* the people to report on: tick boxes in a drop-down */
+.dsr-pick { min-width: 18rem; }
+.dsr-pick .dropdown { position: relative; }
+.dsr-pick-btn { display: block; width: 100%; max-width: 30rem; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dsr-pick-menu { width: min(26rem, calc(100vw - 2rem)); padding: 0; overflow: hidden; border-radius: var(--radius-sm); box-shadow: var(--lift-3, var(--lift-2)); }
+.dsr-pick-menu label { display: flex; align-items: center; gap: .55rem; margin: 0; cursor: pointer; }
+.dsr-pick-menu .form-check-input { flex: 0 0 auto; margin: 0; }
+.dsr-pick-all { padding: .6rem .85rem; font-weight: 600; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+.dsr-pick-count { margin-left: auto; font-size: .76rem; font-weight: 500; color: var(--steel); white-space: nowrap; }
+.dsr-pick-list { max-height: min(22rem, 55vh); overflow-y: auto; padding: .25rem 0 .4rem; }
+.dsr-pick-group { padding: .5rem .85rem .25rem; font-size: .76rem; font-weight: 700; color: var(--steel); }
+.dsr-pick-opt { padding: .32rem .85rem .32rem 1.65rem; font-size: .88rem; color: var(--ink); }
+.dsr-pick-opt:hover, .dsr-pick-group:hover, .dsr-pick-all:hover { background: var(--cold-tint, #eef5fa); }
+.dsr-pick-foot { display: flex; justify-content: space-between; gap: .5rem; padding: .55rem .85rem; border-top: 1px solid var(--line); background: var(--panel); }
+@media (max-width: 767.98px) {
+  .dsr-pick { min-width: 0; }
+  .dsr-pick-btn { max-width: none; }
+  .dsr-pick-menu { width: 100%; }
+  .dsr-pick-opt { padding-top: .5rem; padding-bottom: .5rem; }
+}
+@media (max-width: 575.98px) {
+  .dsr-byrep-table thead { display: none; }
+  .dsr-byrep-table, .dsr-byrep-table tbody, .dsr-byrep-table tfoot { display: block; }
+  .dsr-byrep-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: .15rem .75rem; padding: .5rem .6rem; border-bottom: 1px solid var(--line-soft); }
+  .dsr-byrep-table td, .dsr-byrep-table th { display: block; border: 0; padding: 0; text-align: left !important; white-space: normal; }
+  .dsr-byrep-table td.dsr-name, .dsr-byrep-table tfoot th:first-child { grid-column: 1 / -1; }
+  .dsr-byrep-table td[data-label]:not(.dsr-name)::before, .dsr-byrep-table tfoot th[data-label]::before { content: attr(data-label); display: block; font-size: .68rem; font-weight: 500; color: var(--steel); }
+  .dsr-byrep-table td.dsr-nil { grid-column: 1 / -1; }
+  .dsr-byrep-table tfoot tr { background: var(--crate-tint); }
+}
+@media print {
+  .dsr-byrep { margin-top: 8px; break-inside: avoid; }
+  .dsr-table td.dsr-name .dsr-who, .dsr-pdc-table .dsr-chk-date, .dsr-meta dd .dsr-meta-names { color: #000; font-size: 9px; }
+  .dsr-byrep-table { font-size: 9.5px; }
 }
