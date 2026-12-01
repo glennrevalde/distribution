@@ -137,7 +137,17 @@ The system serves any number of companies. Each has its **own database**, so no 
 
 The User's Manual (Help button on every page) has a chapter on all of this: **8. Distribution and Crates**.
 
-### Updating from the previous version (v16)
+### Updating from the previous version (v17)
+
+No database update: copy the new program files over the old ones (back up first). Nothing changes in the tables (MySQL 5.5 as before). If you are coming from v15 or earlier, run the v16 database update below too.
+
+What is new:
+
+- **Inventory Dispatches: From site and To site filters.** Two boxes beside the dates. **From site** keeps the dispatches that took stock out of that site (a dispatch gathering stock from several sites is found under each of them); **To site** keeps the dispatches to that van or outlet. Choose one or both and press **Filter**; **Export** saves what is listed. The Inventory Transfers list has the same two filters. On a phone the filters line up two to a row.
+- **Inventory Center: the sites behind a quantity.** In the transaction history, hold the pointer over a **Qty** (tap it on a phone) and a tooltip shows the document with its **From site** and **To site**: for a transfer or dispatch, where the stock left and where it went (a dispatch line from its own site); for a bill, sale or adjustment, the site the stock came into or left. Works at all sites and at one site.
+- The User's Manual: the filters under Transfer Inventory (chapter 7) and Dispatch Inventory (chapter 8), the tooltip under the Inventory Center's transaction history.
+
+### Updating from v16
 
 One database update, `database/migrations/2027_07_12_crate_parts.sql`, adds the table `crate_parts` (the kilos of each production / expiry date in a crate filled from two date groups) and an audit trail line saying it was run. No existing table, column or record changes; a crate with one date has no rows there and works as before. It is written for MySQL 5.5 (InnoDB, utf8mb4) and can be run twice safely.
 

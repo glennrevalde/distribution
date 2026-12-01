@@ -1015,6 +1015,18 @@ td.tr-avail.has-qty-tip:focus-visible { outline: 2px solid var(--cold); outline-
 .qty-tooltip .tooltip-inner { text-align: left; padding: .55rem .7rem; font-size: .8rem; line-height: 1.45; border-radius: 8px; box-shadow: 0 14px 30px -14px rgba(6, 22, 34, .6); }
 .qty-tooltip .qt-title { font-weight: 700; color: #fff; margin-bottom: .2rem; }
 .qty-tooltip .qt-line { color: var(--rail-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* v17: Inventory Center history: the quantity shows where the stock left from and went to */
+.inv-hist .hist-qty { cursor: help; border-bottom: 1px dashed var(--steel-2); border-radius: 2px; }
+.inv-hist .hist-qty:hover { color: var(--cold); border-bottom-color: var(--cold); }
+.inv-hist .hist-qty:focus-visible { outline: 2px solid var(--cold); outline-offset: 2px; }
+/* v17: the From site and To site filters of the transfer and dispatch lists; on a phone the filters go two to a row */
+.txn-filters .filter-site .form-select { width: 168px; }
+@media (max-width: 575.98px) {
+  .txn-filters > .col-auto { flex: 1 1 calc(50% - .5rem); min-width: 0; }
+  .txn-filters > .col-auto .form-select, .txn-filters > .col-auto .form-control { width: 100%; min-width: 0; }
+  .txn-filters > .col-auto:last-child { flex-basis: 100%; }
+  .txn-filters > .col-auto:last-child .btn { width: 100%; }
+}
 
 .ds-table .ds-conv { min-width: 152px; }
 .ds-table .ds-conv:disabled { color: var(--steel-2); background-color: var(--panel-2); }

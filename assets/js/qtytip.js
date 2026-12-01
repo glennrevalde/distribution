@@ -7,6 +7,7 @@
  *   QtyTip.set(element, lines, title)   lines [] takes the tooltip away
  *   QtyTip.figure(element, qty, unit)   writes "1,783.53 kg" into the element
  *   QtyTip.units(qty, info)             the lines for a quantity of an item: info = {base, units: [[code, factor]]}
+ *   <span data-qt-title="..." data-qt-lines='["...", "..."]' tabindex="0">  a tooltip made when first hovered (v17)
  */
 (function () {
   'use strict';
@@ -59,6 +60,22 @@
     });
     return out;
   }
+
+  /* v17: a figure the server writes with data-qt-lines (a JSON list of lines) and data-qt-title gets its tooltip the
+   * first time it is hovered, focused or tapped, so a long list (the Inventory Center history) makes none up front */
+  function lazy(e) {
+    const el = e.target && e.target.closest ? e.target.closest('[data-qt-lines]') : null;
+    if (!el || el.dataset.qtReady) return;
+    el.dataset.qtReady = '1';
+    let lines = [];
+    try { lines = JSON.parse(el.dataset.qtLines || '[]'); } catch (x) { lines = []; }
+    set(el, Array.isArray(lines) ? lines : [], el.dataset.qtTitle || '');
+    const B = window.bootstrap && window.bootstrap.Tooltip;
+    const tip = B ? B.getInstance(el) : null;
+    if (tip && (e.type === 'focusin' || el.matches(':hover'))) tip.show();
+  }
+  document.addEventListener('mouseover', lazy);
+  document.addEventListener('focusin', lazy);
 
   window.QtyTip = { set, figure, units, fig, isWeight };
 })();

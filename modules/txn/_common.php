@@ -1528,6 +1528,24 @@ function render_txn_list(string $pageKey, array $types, string $title, array $op
         $where[] = ltrim($csql, ' AND');
         $params += $cparams;
     }
+    // v17: transfers and dispatches by the site the stock left and the site it went to
+    $siteCols = !empty($opt['site_cols']);
+    $fromSite = $siteCols ? gint('from_site') : null;
+    $toSite = $siteCols ? gint('to_site') : null;
+    if ($fromSite) {
+        if (in_array('inventory_dispatch', $types, true)) {
+            // a dispatch gathers stock from many sites: each line leaves from its own (lines saved before v8: the dispatch's site)
+            $where[] = '(t.site_id = :fsa OR EXISTS (SELECT 1 FROM transaction_lines fl WHERE fl.txn_id = t.id AND fl.item_id IS NOT NULL AND fl.site_id = :fsb))';
+            $params += ['fsa' => $fromSite, 'fsb' => $fromSite];
+        } else {
+            $where[] = 't.site_id = :fsa';
+            $params['fsa'] = $fromSite;
+        }
+    }
+    if ($toSite) {
+        $where[] = 't.site2_id = :tsa';
+        $params['tsa'] = $toSite;
+    }
     [$sf, $sp] = Access::siteFilter('t.site_id');
     $rows = DB::all(
         'SELECT t.*, COALESCE(c.name, v.name, o.name, t.payee_name) AS party, pc.name AS parent_name, u.username
@@ -1543,7 +1561,6 @@ function render_txn_list(string $pageKey, array $types, string $title, array $op
     );
     $showOpen = (bool)array_intersect($types, ['invoice', 'bill', 'statement_charge', 'finance_charge', 'shortage_charge', 'credit_memo', 'payment', 'vendor_credit']);
     // transfers: where the items came from and went to, instead of a name and a money total
-    $siteCols = !empty($opt['site_cols']);
     $siteNames = $siteCols ? DB::pairs('SELECT id, name FROM sites') : [];
     $qtyOf = $siteCols ? DB::pairs('SELECT txn_id, SUM(qty) FROM transaction_lines WHERE txn_id IN (' . (implode(',', array_map(fn($r) => (int)$r['id'], $rows)) ?: '0') . ') GROUP BY txn_id') : [];
     // v8: a dispatch from many sites lists each of them
@@ -1580,12 +1597,21 @@ function render_txn_list(string $pageKey, array $types, string $title, array $op
     layout_start($title, ['actions' => $actions]);
     $statuses = $opt['statuses'] ?? ['open' => 'Open', 'partial' => 'Partial', 'paid' => 'Paid', 'closed' => 'Closed', 'pending' => 'Pending', 'void' => 'Void'];
     ?>
-    <form class="row g-2 mb-3 filters" method="get">
+    <form class="row g-2 mb-3 filters txn-filters" method="get">
       <input type="hidden" name="p" value="<?= h($pageKey) ?>">
       <?php foreach ((array)($opt['hidden'] ?? []) as $hk => $hv): ?><input type="hidden" name="<?= h((string)$hk) ?>" value="<?= h((string)$hv) ?>"><?php endforeach; ?>
       <div class="col-auto"><label class="form-label">Dates</label><select class="form-select form-select-sm" name="dates" data-no-combo onchange="if(this.value){this.form.from.value='';this.form.to.value='';}this.form.submit()"><?= options($presets, $preset) ?></select></div>
       <div class="col-auto"><label class="form-label">From</label><input class="form-control form-control-sm" type="date" name="from" value="<?= h($from) ?>" onchange="this.form.dates.value=''"></div>
       <div class="col-auto"><label class="form-label">To</label><input class="form-control form-control-sm" type="date" name="to" value="<?= h($to) ?>" onchange="this.form.dates.value=''"></div>
+      <?php if ($siteCols):
+          // v17: the sites the stock left from (the user's own) and went to (any site); a site no longer in use stays chosen
+          $fromOpts = Lookup::sites();
+          $toOpts = Lookup::sites(false);
+          if ($fromSite && !isset($fromOpts[$fromSite])) { $fromOpts[$fromSite] = $siteNames[$fromSite] ?? ('Site #' . $fromSite); }
+          if ($toSite && !isset($toOpts[$toSite])) { $toOpts[$toSite] = $siteNames[$toSite] ?? ('Site #' . $toSite); } ?>
+      <div class="col-auto filter-site"><label class="form-label" for="flFromSite">From site</label><select class="form-select form-select-sm" id="flFromSite" name="from_site" data-no-combo><?= options($fromOpts, $fromSite, 'All') ?></select></div>
+      <div class="col-auto filter-site"><label class="form-label" for="flToSite">To site</label><select class="form-select form-select-sm" id="flToSite" name="to_site" data-no-combo><?= options($toOpts, $toSite, 'All') ?></select></div>
+      <?php endif; ?>
       <div class="col-auto"><label class="form-label">Status</label><select class="form-select form-select-sm" name="status"><?= options($statuses, $status, 'All') ?></select></div>
       <?php if ($useClasses): ?><div class="col-auto"><label class="form-label">Class</label><select class="form-select form-select-sm" name="class_id"><?= options(Classes::filterOptions(), $classId, 'All') ?></select></div><?php endif; ?>
       <div class="col-auto"><label class="form-label">Search</label><input class="form-control form-control-sm" name="q" value="<?= h($q) ?>" placeholder="No., name, memo"></div>
@@ -1600,7 +1626,8 @@ function render_txn_list(string $pageKey, array $types, string $title, array $op
         <?php if ($siteCols): ?><th class="num">Quantity</th><?php else: ?><th class="num">Total</th><?php endif; ?>
         <?php if ($showOpen): ?><th class="num">Open</th><?php endif; ?><th>Status</th><th>By</th></tr></thead>
       <tbody>
-      <?php if (!$rows): ?><tr><td colspan="11" class="text-muted text-center py-3">No transactions in this period.</td></tr><?php endif; ?>
+      <?php if (!$rows): ?><tr><td colspan="11" class="text-muted text-center py-3">No transactions<?= $siteCols && ($fromSite || $toSite)
+          ? h(($fromSite ? ' from ' . ($siteNames[$fromSite] ?? '') : '') . ($toSite ? ' to ' . ($siteNames[$toSite] ?? '') : '')) : '' ?> in this period.</td></tr><?php endif; ?>
       <?php foreach ($rows as $r):
           $openAmt = '';
           if ($showOpen && (int)$r['is_voided'] === 0) {

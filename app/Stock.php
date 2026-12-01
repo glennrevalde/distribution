@@ -473,7 +473,10 @@ final class Stock
      */
     public static function history(int $itemId, ?int $siteId = null): array
     {
-        $sql = 'SELECT m.*, t.txn_type, t.txn_no, t.id AS tid, s.name AS site FROM inventory_movements m JOIN transactions t ON t.id = m.txn_id JOIN sites s ON s.id = m.site_id
+        // v17: with the sites of the document and of its line (a transfer or dispatch: where the stock left and went to)
+        $sql = 'SELECT m.*, t.txn_type, t.txn_no, t.id AS tid, s.name AS site, t.site_id AS t_site_id, t.site2_id AS t_site2_id, l.site_id AS l_site_id
+                  FROM inventory_movements m JOIN transactions t ON t.id = m.txn_id JOIN sites s ON s.id = m.site_id
+                  LEFT JOIN transaction_lines l ON l.id = m.txn_line_id
                  WHERE m.item_id = :i';
         $p = ['i' => $itemId];
         if ($siteId) {

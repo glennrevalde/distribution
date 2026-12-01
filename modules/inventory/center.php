@@ -48,7 +48,7 @@ if (Access::can('inv.items', 'create')) {
     }
     $newMenu .= '</ul></div>';
 }
-layout_start('Inventory Center', ['actions' => $newMenu]);
+layout_start('Inventory Center', ['actions' => $newMenu, 'js' => ['js/qtytip.js']]);
 ?>
 <?php if ($siteId): ?>
 <div class="site-strip mb-3"><i class="bi bi-geo-alt"></i><span>Showing <strong><?= h($siteName) ?></strong> only: the quantities, open orders and transaction history below are this site's. </span><a href="<?= h(url($pageKey, ['id' => $selId, 'q' => $q])) ?>">Show all sites</a></div>
@@ -111,6 +111,21 @@ layout_start('Inventory Center', ['actions' => $newMenu]);
       $broughtForward = $firstIdx !== false && $firstIdx > 0 ? (float)$all[$firstIdx - 1]['balance'] : ($firstIdx === 0 ? 0.0 : null);
       $hiddenBefore = $firstIdx !== false ? (int)$firstIdx : 0;
       $moves = array_reverse($window);
+      // v17: hovering (or tapping) a quantity of the history shows the site the stock left and the site it went to
+      $allSites = DB::pairs('SELECT id, name FROM sites');
+      $moveSites = function (array $m) use ($allSites): array {
+          $nm = fn($id) => $allSites[(int)$id] ?? 'Site #' . (int)$id;
+          if (in_array($m['txn_type'], ['inventory_transfer', 'inventory_dispatch'], true) && (int)$m['t_site2_id']) {
+              // a dispatch line leaves from its own site (lines saved before v8: the dispatch's site)
+              $from = $m['txn_type'] === 'inventory_dispatch' ? ((int)$m['l_site_id'] ?: (int)$m['t_site_id']) : (int)$m['t_site_id'];
+              return ['From site: ' . $nm($from), 'To site: ' . $nm($m['t_site2_id'])];
+          }
+          // stock received at a site or taken out of it (bills, sales, adjustments, builds): the one site it concerns
+          if (abs((float)$m['qty']) < 0.00005) {
+              return ['Site: ' . $m['site']];
+          }
+          return [((float)$m['qty'] < 0 ? 'From site: ' : 'To site: ') . $m['site']];
+      };
       $openDocs = DB::all(
           "SELECT t.*, l.qty, l.qty_fulfilled FROM transaction_lines l JOIN transactions t ON t.id = l.txn_id
             WHERE l.item_id = :i AND t.txn_type IN ('sales_order','purchase_order') AND t.status IN ('open','partial') AND t.is_voided = 0 AND l.is_closed = 0"
@@ -194,7 +209,7 @@ layout_start('Inventory Center', ['actions' => $newMenu]);
       <thead><tr><th>Date</th><th>Transaction</th><?= $siteId ? '' : '<th>Site</th>' ?><th class="num">Qty</th><?= $viewCosts ? '<th class="num">Unit cost</th><th class="num">Value</th><th class="num">Avg after</th>' : '' ?><th class="num" title="<?= $siteId ? 'Quantity at ' . h($siteName) : 'Quantity at all sites' ?> after the transaction, counted from the first movement"><?= $siteId ? h($siteName) . ' after' : 'On hand after' ?></th></tr></thead>
       <?php foreach ($moves as $m): $after = (float)$m['balance']; ?>
         <tr><td><?= h(fdate($m['txn_date'])) ?></td><td class="wrap-link"><?= Txn::link(['id' => $m['tid'], 'txn_type' => $m['txn_type'], 'txn_no' => $m['txn_no']], Txn::label($m['txn_type']) . ' ' . $m['txn_no']) ?><?php if (abs((float)$m['qty']) < 0.00005): ?><div class="small text-muted"><?= $m['txn_type'] === 'inventory_adjustment' ? 'Value adjustment' : 'Below-zero stock settled at this cost' ?></div><?php endif; ?><?php if (!empty($m['production_date']) || !empty($m['expiry_date'])): ?><div class="small lot-note"><?= h(Lots::label($m['production_date'] ?: null, $m['expiry_date'] ?: null)) ?></div><?php endif; ?></td><?= $siteId ? '' : '<td>' . h($m['site']) . '</td>' ?>
-          <td class="num"><?= qty($m['qty']) ?></td><?php if ($viewCosts): ?><td class="num"><?= money($m['unit_cost']) ?></td><td class="num"><?= money($m['total_cost']) ?></td><td class="num"><?= money($m['avg_after']) ?></td><?php endif; ?><td class="num<?= $after < -0.00001 ? ' neg' : '' ?>"><?= qty($after) ?></td></tr>
+          <td class="num"><span class="hist-qty" tabindex="0" data-qt-title="<?= h(Txn::label($m['txn_type']) . ' ' . $m['txn_no']) ?>" data-qt-lines="<?= h(json_encode($moveSites($m))) ?>"><?= qty($m['qty']) ?></span></td><?php if ($viewCosts): ?><td class="num"><?= money($m['unit_cost']) ?></td><td class="num"><?= money($m['total_cost']) ?></td><td class="num"><?= money($m['avg_after']) ?></td><?php endif; ?><td class="num<?= $after < -0.00001 ? ' neg' : '' ?>"><?= qty($after) ?></td></tr>
       <?php endforeach; ?>
       <?php if ($moves && $broughtForward !== null): $span = ($siteId ? 3 : 4) + ($viewCosts ? 3 : 0); ?>
         <tr class="inv-hist-bf"><td colspan="<?= $span ?>"><?= $hiddenBefore
