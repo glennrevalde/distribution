@@ -273,8 +273,11 @@ final class Lots
         }
         $out = [];
         foreach (Crates::open($itemId, $siteId, $excludeTxnId) as $c) {
-            $k = self::key($c['production_date'] ?: null, $c['expiry_date'] ?: null);
-            $out[$k] = round(($out[$k] ?? 0.0) + (float)$c['qty_left'], 4);
+            // v16: a crate with two dates holds kilos of each
+            foreach (Crates::partsLeft($c) as $pl) {
+                $k = self::key($pl[0] ?: null, $pl[1] ?: null);
+                $out[$k] = round(($out[$k] ?? 0.0) + (float)$pl[2], 4);
+            }
         }
         return $out;
     }

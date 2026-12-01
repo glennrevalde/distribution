@@ -98,7 +98,7 @@ The system serves any number of companies. Each has its **own database**, so no 
 - **Selling:** Create Invoices, Enter Sales Receipts and the POS Register. Choose the crate unit to sell **whole crates** (type Crates needed and press **Oldest first**, or tick them), or sell in kilos and press the crate button to take **kilos out of a crate**. A crate of 12.87 kg from which 6 kg is sold keeps 6.87 kg; when the rest is sold it leaves the crates on hand. Documents show and print the crates under each line, with their expiry dates.
 - **Stock in crates is sold by the crate:** a line that names no crate may only take the loose stock (not in any open crate). Otherwise the sale is refused with the loose quantity, until the crate is chosen or crates are converted.
 - **Convert Crates to Kilos** (Inventory → Crates): stops following the ticked crates; what is left in them is sold as loose kilos. Nothing is posted.
-- **Convert Kilos to Crates** (Inventory → Crates): the other way round. The site's items kept in crates are listed with what is loose; **Kilos to Crates** (or **Packs to Crates**) opens the crate window: choose the production / expiry group, type each crate's figure as the scale reads it (`1330` = 13.30 kg), and the loose stock becomes new open crates numbered on from the last one, with the group's dates. Nothing is posted.
+- **Convert Kilos to Crates** (Inventory → Crates): the other way round. The site's items kept in crates are listed with what is loose; **Kilos to Crates** (or **Packs to Crates**) opens the crate window: tick the production / expiry group, type each crate's figure as the scale reads it (`1330` = 13.30 kg), and the loose stock becomes new open crates numbered on from the last one, with the group's dates. Two groups ticked fill crates from both, the earliest expiry first; the crate in which the first runs out holds both dates (v16). Nothing is posted.
 - **Move Crates to Another Site:** an inventory transfer that carries the crates, with their numbers and dates, to the other site.
 - **Transfer Inventory by the crate:** a line of an item with open crates has a **Crates** button; the crates ticked go to the outlet or van store whole, with their numbers, heads, weights and dates. Kilos without a crate can only come from the loose stock of the site.
 - **Dispatch Inventory** (Inventory → Transactions, number series `DSP-`): sends stock to a van or outlet like a transfer, with what the dispatch counter needs. Each line has a **Conversion**: *As kept* (crates on hand go whole, picked in the crate window) or *Kilos to Crates* (loose kilos or packs are put into new crates as they leave). The crate window has **Find figure**: type the figure the scale shows (`1294` for 12.94 kg) and the crates of similar weight are filtered; Enter takes the crate. A **Dispatch** column takes each crate's figure as read at the counter and checks it against the crate. When filling crates, the crate number follows on from the last one and can be typed over (the crates below carry on +1), the loose stock is shown by production / expiry group to choose from, and the crates take that group's dates. Saving moves the stock at average cost (nothing posted), fills the crates at the source and moves them; voiding takes it all back. **Print POS Receipt** prints it as *INVENTORY DISPATCH* with **Dispatched by:**.
@@ -137,7 +137,25 @@ The system serves any number of companies. Each has its **own database**, so no 
 
 The User's Manual (Help button on every page) has a chapter on all of this: **8. Distribution and Crates**.
 
-### Updating from the previous version (v15)
+### Updating from the previous version (v16)
+
+One database update, `database/migrations/2027_07_12_crate_parts.sql`, adds the table `crate_parts` (the kilos of each production / expiry date in a crate filled from two date groups) and an audit trail line saying it was run. No existing table, column or record changes; a crate with one date has no rows there and works as before. It is written for MySQL 5.5 (InnoDB, utf8mb4) and can be run twice safely.
+
+1. Back up every company database.
+2. Copy the new program files over the old ones.
+3. Log in as `superadmin` and open **Database updates**: press **Update all companies**. Without the platform, import the file into each company database in phpMyAdmin (Import).
+
+What is new:
+
+- **Inventory Center: Do not show items with zero balance.** A tick box under the search box of the item list. Ticked, the items with nothing on hand are left out: at the site chosen in the site box, or at all sites together. An item below zero still shows. The count says how many are not shown (*14 item(s); 1 with zero balance not shown*), and the page remembers the choice on the browser until it is unticked.
+- **Two expiry dates in one crate.** In the Kilos to Crates window (Dispatch Inventory and Convert Kilos to Crates) the production / expiry groups are now tick boxes. Tick two groups (or more) of the same item and the crates are filled from them in turn, the earliest expiry first; the crate in which a group runs out takes the rest of its weight from the next group and keeps both dates, with the kilos of each. The window shows under each crate's weight the dates it gets (*Exp. 01/10/2027 6.00 kg + Exp. 02/20/2027 4.00 kg*), what each group keeps loose, and how much is short when the crates hold more than the groups.
+  - Kilos taken out of such a crate (sold by the kilo, short at the closing, adjusted down) come off its earliest date first, then the next; kilos put back go back into the date being emptied. The date groups of every site keep agreeing with what the crates hold; sent or sold whole, the crate takes each of its dates with it.
+  - The crate's own dates are those of its earliest date, so it is listed and picked by that date. The crate page shows both dates and a table *Two dates in this crate* (put in and left of each); the Crate Center, Convert Crates to Kilos, Move Crates to Another Site and the crate window of a dispatch or sale list both dates with their kilos; Inventory Transfer Closing and the document lines give both expiry dates.
+  - Editing a dispatch brings such crates back on one line with both groups ticked, so saving unchanged keeps the same crates.
+  - Convert Kilos to Crates with a dated group and the group without dates ticked: only the kilos taken from the group without dates are given the dates typed (a date change recorded for them), then the crates are filled.
+- The User's Manual: *Do not show items with zero balance* under the Inventory Center in chapter 7, and *Two expiry dates in one crate* in chapter 8.
+
+### Updating from v15
 
 No database update: copy the new program files over the old ones (back up first). Nothing changes in the tables (MySQL 5.5 as before).
 

@@ -218,6 +218,192 @@ final class Crates
         return $out;
     }
 
+    // ------------------------------------------------------------------ v16: a crate with two (or more) dates
+
+    private static array $partsReady = [];
+    private static array $partsCache = [];
+    /** the document being saved (Txn::save), and what its lines took from each crate so far, for shares() */
+    private static ?int $sharingTxn = null;
+    private static array $sharingRun = [];
+
+    /** The table of the date groups of a crate is there (migration 2027_07_12) */
+    public static function partsReady(): bool
+    {
+        $db = DB::databaseName();
+        if (!isset(self::$partsReady[$db])) {
+            try {
+                DB::value('SELECT COUNT(*) FROM crate_parts WHERE 1 = 0');
+                self::$partsReady[$db] = true;
+            } catch (Throwable $e) {
+                self::$partsReady[$db] = false;
+            }
+        }
+        return self::$partsReady[$db];
+    }
+
+    /**
+     * v16: the date groups of a crate, in the order its kilos come out (earliest expiry first):
+     * [[prod, exp, qty put in, loose group it came from], ...]. A crate with one date: its own dates, all it came in with.
+     */
+    public static function parts(array $c): array
+    {
+        $id = (int)($c['id'] ?? 0);
+        $rows = [];
+        if ($id && self::partsReady()) {
+            $k = DB::databaseName() . ':' . $id;
+            if (!array_key_exists($k, self::$partsCache)) {
+                self::$partsCache[$k] = DB::all('SELECT production_date AS p, expiry_date AS e, qty AS q, from_lot AS f FROM crate_parts WHERE crate_id = :c ORDER BY seq, id', ['c' => $id]);
+            }
+            $rows = self::$partsCache[$k];
+        }
+        if (count($rows) > 1) {
+            return array_map(fn($r) => [$r['p'] ?: null, $r['e'] ?: null, round((float)$r['q'], 4), $r['f']], $rows);
+        }
+        return [[($c['production_date'] ?? null) ?: null, ($c['expiry_date'] ?? null) ?: null, round((float)($c['qty_in'] ?? 0), 4), null]];
+    }
+
+    /** v16: reads the parts of many crates at once (lists), so parts() asks nothing more for them */
+    public static function primeParts(array $crateIds): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $crateIds))));
+        if (!$ids || !self::partsReady()) {
+            return;
+        }
+        $db = DB::databaseName();
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $found = [];
+            [$in, $p] = DB::in('pp', $chunk);
+            foreach (DB::all("SELECT crate_id, production_date AS p, expiry_date AS e, qty AS q, from_lot AS f FROM crate_parts WHERE crate_id IN $in ORDER BY crate_id, seq, id", $p) as $r) {
+                $found[(int)$r['crate_id']][] = ['p' => $r['p'], 'e' => $r['e'], 'q' => $r['q'], 'f' => $r['f']];
+            }
+            foreach ($chunk as $id) {
+                self::$partsCache[$db . ':' . $id] = $found[$id] ?? [];
+            }
+        }
+    }
+
+    /** v16: parts() of a crate by its id */
+    public static function partsOfId(int $crateId): array
+    {
+        $c = DB::row('SELECT id, production_date, expiry_date, qty_in FROM crates WHERE id = :c', ['c' => $crateId]);
+        return $c ? self::parts($c) : [[null, null, 0.0, null]];
+    }
+
+    /** v16: the crate holds kilos of more than one production / expiry date */
+    public static function mixed(array $c): bool
+    {
+        return count(self::parts($c)) > 1;
+    }
+
+    /**
+     * v16: the date groups of $qty taken out of a crate whose parts are $parts, after $from was taken out already:
+     * [[prod, exp, qty], ...]. The kilos come out part by part (earliest expiry first); the last part takes whatever a
+     * crate holds beyond what was put in it.
+     */
+    public static function split(array $parts, float $from, float $qty): array
+    {
+        $qty = round($qty, 4);
+        if ($qty <= self::EPS || !$parts) {
+            return [];
+        }
+        $from = max(0.0, round($from, 4));
+        $end = $from + $qty;
+        $out = [];
+        $pos = 0.0;
+        $n = count($parts);
+        foreach (array_values($parts) as $i => $p) {
+            $a = $pos;
+            $b = $pos + (float)$p[2];
+            $pos = $b;
+            if ($i === $n - 1) {
+                $b = max($b, $end);
+            }
+            $lo = max($a, $from);
+            $hi = min($b, $end);
+            if ($hi - $lo > self::EPS) {
+                $out[] = [$p[0] ?: null, $p[1] ?: null, round($hi - $lo, 4)];
+            }
+        }
+        return $out ?: [[$parts[$n - 1][0] ?: null, $parts[$n - 1][1] ?: null, $qty]];
+    }
+
+    /** v16: what is left in a crate, by date group (its qty_left, from the parts not taken out yet) */
+    public static function partsLeft(array $c): array
+    {
+        $left = round((float)($c['qty_left'] ?? 0), 4);
+        return self::split(self::parts($c), (float)($c['qty_in'] ?? 0) - $left, $left);
+    }
+
+    /** v16: each date of a crate with what was put in and what is left of it: [[prod, exp, put in, left], ...] (one row for a crate with one date) */
+    public static function partsWithLeft(array $c): array
+    {
+        $taken = round((float)($c['qty_in'] ?? 0) - (float)($c['qty_left'] ?? 0), 4);
+        $parts = self::parts($c);
+        $out = [];
+        $n = count($parts);
+        foreach (array_values($parts) as $i => $p) {
+            $q = (float)$p[2];
+            $left = $i === $n - 1 ? max(0.0, round((float)($c['qty_left'] ?? 0) - array_sum(array_column($out, 3)), 4)) : round(max(0.0, min($q, $q - $taken)), 4);
+            $taken = round($taken - $q, 4);
+            $out[] = [$p[0] ?: null, $p[1] ?: null, round($q, 4), $left];
+        }
+        return $out;
+    }
+
+    /** v16: the dates of a crate as the screens show them: "Exp. 12/03/2026" or "Exp. 12/03/2026 (6.60 kg) + 12/10/2026 (6.70 kg)" */
+    public static function datesText(array $c, ?string $unit = null, bool $left = true): string
+    {
+        $parts = $left ? self::partsLeft($c) : array_map(fn($p) => [$p[0], $p[1], $p[2]], self::parts($c));
+        $unit ??= self::baseUnit((int)($c['item_id'] ?? 0));
+        if (count($parts) <= 1) {
+            $p = $parts[0] ?? [($c['production_date'] ?? null) ?: null, ($c['expiry_date'] ?? null) ?: null, 0];
+            return $p[1] ? 'Exp. ' . fdate($p[1]) : ($p[0] ? 'Prod. ' . fdate($p[0]) : '');
+        }
+        return 'Exp. ' . implode(' + ', array_map(fn($p) => ($p[1] ? fdate($p[1]) : 'no date') . ' (' . self::fig($p[2], $unit) . ' ' . $unit . ')', $parts));
+    }
+
+    /**
+     * v16: the Production and Expiry cells of a crate in the lists: one date each, or for a crate filled from two groups
+     * each date on its own line, with the kilos of it (left in an open crate, put in otherwise)
+     */
+    public static function dateCells(array $c, string $expClass = '', ?string $unit = null): string
+    {
+        $all = self::parts($c);
+        $parts = $all;
+        if (count($all) > 1 && ($c['status'] ?? 'open') === 'open') {
+            $parts = self::partsLeft($c) ?: $all;
+        }
+        if (count($parts) < 2) {
+            $p = count($all) > 1 ? $parts[0] : [($c['production_date'] ?? null) ?: null, ($c['expiry_date'] ?? null) ?: null];
+            return '<td>' . h(fdate($p[0])) . '</td><td class="' . h($expClass) . '">' . h(fdate($p[1])) . '</td>';
+        }
+        $unit ??= self::baseUnit((int)($c['item_id'] ?? 0));
+        $prod = $exp = '';
+        foreach ($parts as $p) {
+            $prod .= '<span>' . h(fdate($p[0])) . '</span>';
+            $exp .= '<span>' . h(fdate($p[1])) . ' <small>' . self::fig($p[2], $unit) . '</small></span>';
+        }
+        return '<td class="crate-dates">' . $prod . '</td><td class="crate-dates ' . h($expClass) . '">' . $exp . '</td>';
+    }
+
+    /** v16: Txn::save tells which document its lines' shares are worked out for (null: done) */
+    public static function sharing(?int $txnId): void
+    {
+        self::$sharingTxn = $txnId;
+        self::$sharingRun = [];
+    }
+
+    /** v16: what was taken out of a crate before the line being saved: by other documents, then by its earlier lines */
+    private static function takenBefore(array $c): float
+    {
+        $taken = (float)$c['qty_in'] - (float)$c['qty_left'];
+        if (self::$sharingTxn) {
+            $taken -= (float)DB::value('SELECT COALESCE(SUM(qty),0) FROM crate_movements WHERE crate_id = :c AND txn_id = :t AND kind IN (' . self::sqlKinds(self::TAKE_KINDS) . ')',
+                ['c' => $c['id'], 't' => self::$sharingTxn]);
+        }
+        return max(0.0, round($taken + (self::$sharingRun[(int)$c['id']] ?? 0.0), 4));
+    }
+
     /**
      * v15: the crates a document moved away from a site, as they were when they left: qty_left is what each held then
      * (what was sold from it at the other site since is added back) and site_id is the site they left. Crates the
@@ -378,12 +564,16 @@ final class Crates
     /** A crate as the screens' scripts use it */
     public static function js(array $c): array
     {
+        // v16: a crate with two dates: the dates of what is left in it, the earliest first
+        $left = self::mixed($c) ? self::partsLeft($c) : [];
+        $prod = $left ? ($left[0][0] ?: '') : ($c['production_date'] ?: '');
+        $exp = $left ? ($left[0][1] ?: '') : ($c['expiry_date'] ?: '');
         return [
             'id' => (int)$c['id'], 'no' => (string)$c['crate_no'], 'pcs' => (float)$c['pcs'], 'qty' => round((float)$c['qty_left'], 4),
-            'qin' => round((float)$c['qty_in'], 4), 'prod' => $c['production_date'] ?: '', 'exp' => $c['expiry_date'] ?: '',
+            'qin' => round((float)$c['qty_in'], 4), 'prod' => $prod, 'exp' => $exp,
             'recv' => $c['received_date'], 'vendor' => $c['vendor_name'] ?? '',
-            'days' => $c['expiry_date'] ? (int)floor((strtotime($c['expiry_date']) - strtotime(today())) / 86400) : null,
-        ];
+            'days' => $exp ? (int)floor((strtotime($exp) - strtotime(today())) / 86400) : null,
+        ] + (count($left) > 1 ? ['parts' => array_map(fn($p) => ['prod' => $p[0] ?: '', 'exp' => $p[1] ?: '', 'qty' => round((float)$p[2], 4)], $left)] : []);
     }
 
     // ------------------------------------------------------------------ reading a line posted from a form
@@ -995,28 +1185,81 @@ final class Crates
             $c = !empty($r['id']) ? DB::row('SELECT production_date, expiry_date FROM crates WHERE id = :id', ['id' => (int)$r['id']]) : null;
             return $c ? [$c['production_date'] ?: null, $c['expiry_date'] ?: null] : [null, null];
         };
+        // v16: the crate itself (with its date groups), for the rows that name one
+        $crate = fn(array $r): ?array => !empty($r['id']) ? DB::row('SELECT id, item_id, production_date, expiry_date, qty_in, qty_left FROM crates WHERE id = :id', ['id' => (int)$r['id']]) : null;
+        $packFrom = [];
         foreach ($data['rows'] as $r) {
             $q = round((float)($r['qty'] ?? 0), 4);
-            if ($dir === 'in' || $dir === 'pack') {
+            if ($dir === 'pack' && !empty($r['parts']) && is_array($r['parts'])) {
+                // v16: a crate filled from two (or more) groups: each part arrives in its dates, leaves its own group
+                foreach ($r['parts'] as $pt) {
+                    $in[] = [($pt[0] ?? null) ?: null, ($pt[1] ?? null) ?: null, round((float)$pt[2], 4)];
+                    [$fp, $fe] = Lots::split((string)($pt[3] ?? '|'));
+                    $packFrom[] = [$fp, $fe, round((float)$pt[2], 4)];
+                }
+            } elseif ($dir === 'in' || $dir === 'pack') {
                 $in[] = [($r['prod'] ?? null) ?: null, ($r['exp'] ?? null) ?: null, $q];
             } elseif ($dir === 'out') {
-                [$p, $e] = $dates($r);
-                $out[] = [$p, $e, $q];
+                $c = $crate($r);
+                if ($c) {
+                    // the kilos come out of the crate's date groups in turn (v16: a crate with two dates)
+                    $before = self::takenBefore($c);
+                    foreach (self::split(self::parts($c), $before, $q) as $sp) {
+                        $out[] = $sp;
+                    }
+                    self::$sharingRun[(int)$c['id']] = (self::$sharingRun[(int)$c['id']] ?? 0.0) + $q;
+                } else {
+                    [$p, $e] = $dates($r);
+                    $out[] = [$p, $e, $q];
+                }
             } elseif ($dir === 'adjust') {
-                [$p, $e] = $dates($r);
-                if ($q > 0) {
-                    $in[] = [$p, $e, $q];
-                } elseif ($q < 0) {
-                    $out[] = [$p, $e, -$q];
+                $c = $crate($r);
+                if ($c) {
+                    // kilos taken out come from the part being emptied; kilos put back go back into it
+                    $before = self::takenBefore($c);
+                    if ($q > 0) {
+                        foreach (self::split(self::parts($c), $before - $q, $q) as $sp) {
+                            $in[] = $sp;
+                        }
+                    } elseif ($q < 0) {
+                        foreach (self::split(self::parts($c), $before, -$q) as $sp) {
+                            $out[] = $sp;
+                        }
+                    }
+                    self::$sharingRun[(int)$c['id']] = (self::$sharingRun[(int)$c['id']] ?? 0.0) - $q;
+                } else {
+                    [$p, $e] = $dates($r);
+                    if ($q > 0) {
+                        $in[] = [$p, $e, $q];
+                    } elseif ($q < 0) {
+                        $out[] = [$p, $e, -$q];
+                    }
                 }
             } elseif ($dir === 'move' && !empty($r['id'])) {
-                $c = DB::row('SELECT production_date, expiry_date, qty_left FROM crates WHERE id = :id', ['id' => (int)$r['id']]);
+                $c = $crate($r);
                 if ($c) {
-                    $in[] = $out[] = [$c['production_date'] ?: null, $c['expiry_date'] ?: null, round((float)$c['qty_left'], 4)];
+                    // what it held when it left (v15: a crate moved by this document and sold from since counts as it left)
+                    $held = (float)$c['qty_left'];
+                    if (self::$sharingTxn && ($mid = DB::value("SELECT id FROM crate_movements WHERE crate_id = :c AND txn_id = :t AND kind = 'transfer' ORDER BY id DESC LIMIT 1",
+                            ['c' => $c['id'], 't' => self::$sharingTxn]))) {
+                        $held += (float)DB::value('SELECT COALESCE(SUM(qty),0) FROM crate_movements WHERE crate_id = :c AND id > :m AND kind IN (' . self::sqlKinds(self::TAKE_KINDS) . ')',
+                            ['c' => $c['id'], 'm' => $mid]);
+                    }
+                    foreach (self::split(self::parts($c), (float)$c['qty_in'] - $held, $held) as $sp) {
+                        $in[] = $out[] = $sp;
+                    }
                 }
             }
         }
-        if ($dir === 'pack' && !empty($data['from']) && is_array($data['from'])) {
+        if ($dir === 'pack' && $packFrom) {
+            foreach ($packFrom as $pf) {
+                $out[] = $pf;
+            }
+            $plain = array_values(array_filter($data['rows'], fn($r) => empty($r['parts'])));
+            if ($plain && !empty($data['from']) && is_array($data['from'])) {
+                $out[] = [($data['from'][0] ?? null) ?: null, ($data['from'][1] ?? null) ?: null, round(array_sum(array_map(fn($r) => (float)($r['qty'] ?? 0), $plain)), 4)];
+            }
+        } elseif ($dir === 'pack' && !empty($data['from']) && is_array($data['from'])) {
             $total = round(array_sum(array_map(fn($l) => $l[2], $in)), 4);
             $out[] = [($data['from'][0] ?? null) ?: null, ($data['from'][1] ?? null) ?: null, $total];
         }
@@ -1051,26 +1294,45 @@ final class Crates
         if (!self::ready()) {
             return null;
         }
-        // crates made by the line: received in crates, or filled from loose stock (they leave the source in the line's dates)
-        $made = DB::all('SELECT production_date AS p, expiry_date AS e, qty_in AS q FROM crates WHERE receive_line_id = :l', ['l' => $lineId]);
+        // crates made by the line: received in crates, or filled from loose stock (they leave the source in the line's
+        // dates; v16: a crate filled from two groups leaves each of them)
+        $made = DB::all('SELECT id, production_date, expiry_date, qty_in FROM crates WHERE receive_line_id = :l', ['l' => $lineId]);
         if ($made) {
-            return $incoming ? self::mergeShares(array_map(fn($c) => [$c['p'] ?: null, $c['e'] ?: null, (float)$c['q']], $made)) : null;
+            $list = [];
+            $from = [];
+            foreach ($made as $c) {
+                $parts = self::parts($c);
+                foreach ($parts as $pt) {
+                    $list[] = [$pt[0], $pt[1], $pt[2]];
+                    if (count($parts) > 1) {
+                        [$fp, $fe] = Lots::split((string)($pt[3] ?? '|'));
+                        $from[] = [$fp, $fe, $pt[2]];
+                    }
+                }
+            }
+            return $incoming ? self::mergeShares($list) : ($from ? self::mergeShares($from) : null);
         }
         $list = [];
-        foreach (DB::all('SELECT m.kind, m.qty, c.production_date AS p, c.expiry_date AS e,
+        foreach (DB::all('SELECT m.kind, m.qty, c.id, c.production_date, c.expiry_date, c.qty_in,
                                  c.qty_in - COALESCE((SELECT SUM(x.qty) FROM crate_movements x WHERE x.crate_id = m.crate_id AND x.id < m.id
                                                         AND x.kind IN (' . self::sqlKinds(self::TAKE_KINDS) . ')), 0) AS w
                             FROM crate_movements m JOIN crates c ON c.id = m.crate_id
                            WHERE m.line_id = :l AND m.kind IN (\'sale\', \'shrink\', \'shortage\', \'adjust\', \'transfer\')', ['l' => $lineId]) as $r) {
             $q = (float)$r['qty'];
+            $parts = self::parts($r);
+            $taken = (float)$r['qty_in'] - (float)$r['w'];
+            $seg = [];
             if ($r['kind'] === 'transfer') {
-                $list[] = [$r['p'] ?: null, $r['e'] ?: null, (float)$r['w']];
+                $seg = self::split($parts, $taken, (float)$r['w']);
             } elseif ($r['kind'] === 'adjust') {
                 if (($q < 0) === $incoming) {
-                    $list[] = [$r['p'] ?: null, $r['e'] ?: null, abs($q)];
+                    $seg = $q < 0 ? self::split($parts, $taken + $q, -$q) : self::split($parts, $taken, $q);
                 }
             } elseif (!$incoming) {
-                $list[] = [$r['p'] ?: null, $r['e'] ?: null, $q];
+                $seg = self::split($parts, $taken, $q);
+            }
+            foreach ($seg as $sp) {
+                $list[] = $sp;
             }
         }
         return self::mergeShares($list);
@@ -1117,7 +1379,9 @@ final class Crates
         }
         if ($over) {
             foreach ($crates as $c) {
-                $k = Lots::key($c['production_date'] ?: null, $c['expiry_date'] ?: null);
+                // v16: the date group the crate gives next (a crate with two dates gives its earliest first)
+                $next = self::partsLeft($c)[0] ?? [$c['production_date'] ?: null, $c['expiry_date'] ?: null];
+                $k = Lots::key($next[0] ?: null, $next[1] ?: null);
                 if ($excess <= self::EPS || empty($over[$k]) || $over[$k] <= self::EPS) {
                     continue;
                 }
@@ -1313,8 +1577,11 @@ final class Crates
         // the open crates hold their own date group first; kilos in crates whose dates no group has come off the oldest groups
         $inCrates = [];
         foreach (self::open($itemId, $siteId, $txnId) as $c) {
-            $k = Lots::key($c['production_date'] ?: null, $c['expiry_date'] ?: null);
-            $inCrates[$k] = ($inCrates[$k] ?? 0.0) + (float)$c['qty_left'];
+            // v16: a crate with two dates holds kilos of each
+            foreach (self::partsLeft($c) as $pl) {
+                $k = Lots::key($pl[0], $pl[1]);
+                $inCrates[$k] = ($inCrates[$k] ?? 0.0) + (float)$pl[2];
+            }
         }
         foreach ($groups as &$g) {
             $take = min((float)$g['qty'], $inCrates[$g['key']] ?? 0.0);
@@ -1371,23 +1638,38 @@ final class Crates
         foreach (self::looseGroups($itemId, $siteId, $txnId) as $g) {
             $groups[$g['key']] = $g;
         }
-        $key = (string)($row['pack_lot'] ?? '');
-        if ($key === '' && count($groups) === 1) {
-            $key = (string)array_key_first($groups);
+        // v16: one group, or several ("key,key"): the crates are filled from them in turn, the earliest expiry first; the
+        // crate in which a group runs out takes the rest from the next one and holds both dates
+        $keys = array_values(array_unique(array_filter(array_map('trim', explode(',', (string)($row['pack_lot'] ?? ''))), fn($k) => $k !== '')));
+        if (!$keys && count($groups) === 1) {
+            $keys = [(string)array_key_first($groups)];
         }
-        $g = $groups[$key] ?? null;
         $unit = self::baseUnit($itemId);
         $site = (string)DB::value('SELECT name FROM sites WHERE id = :s', ['s' => $siteId]);
-        if (!$g) {
-            fail($label . ': ' . ($groups ? 'choose the production / expiry group the loose stock comes from' : 'there is no loose stock of it at ' . $site . ' to put into ' . strtolower(self::containerName($itemId))) . '.');
+        if (!$keys || array_diff($keys, array_keys($groups))) {
+            fail($label . ': ' . ($groups ? 'choose the production / expiry group the loose stock comes from' . ($keys ? ' again (the loose stock has changed)' : '') : 'there is no loose stock of it at ' . $site . ' to put into ' . strtolower(self::containerName($itemId))) . '.');
         }
-        if ($g['dated']) {
-            [$prod, $exp] = [$g['prod'], $g['exp']];
-        } else {
-            $prod = Lots::date($row['pack_prod'] ?? '', 'production date');
-            $exp = Lots::date($row['pack_exp'] ?? '', 'expiry date');
-            Lots::check($prod, $exp, $label, false, $txnDate);
+        usort($keys, fn($a, $b) => [$groups[$a]['exp'] === null, (string)$groups[$a]['exp'], $groups[$a]['prod'] === null, (string)$groups[$a]['prod']]
+            <=> [$groups[$b]['exp'] === null, (string)$groups[$b]['exp'], $groups[$b]['prod'] === null, (string)$groups[$b]['prod']]);
+        // the dates each group's kilos take in the crates: its own, or the dates typed for stock without dates
+        $to = [];
+        foreach ($keys as $k) {
+            if ($groups[$k]['dated']) {
+                $to[$k] = [$groups[$k]['prod'], $groups[$k]['exp']];
+            } else {
+                $tp = Lots::date($row['pack_prod'] ?? '', 'production date');
+                $te = Lots::date($row['pack_exp'] ?? '', 'expiry date');
+                Lots::check($tp, $te, $label, false, $txnDate);
+                $to[$k] = [$tp, $te];
+            }
         }
+        // what each group still has for these crates (earlier lines of the document took their share)
+        $avail = [];
+        foreach ($keys as $k) {
+            $avail[$k] = round((float)$groups[$k]['qty'] - (float)($used['qty'][$itemId . '@' . $siteId . '#' . $k] ?? 0.0), 4);
+        }
+        $g = $groups[$keys[0]];
+        [$prod, $exp] = $to[$keys[0]];
         $rows = [];
         $total = 0.0;
         foreach (array_values($list) as $i => $c) {
@@ -1411,30 +1693,63 @@ final class Crates
                     fail('Number ' . $no . ' is already in use by an open ' . $w . ' of ' . $clash['code'] . '. Use another number, or finish that ' . $w . ' first.');
                 }
             }
-            $rows[] = ['no' => $no, 'pcs' => max(0.0, round(to_num($c['pcs'] ?? 0), 2)), 'qty' => $q, 'prod' => $prod, 'exp' => $exp];
+            // v16: filled from the groups in turn
+            $parts = [];
+            $need = $q;
+            foreach ($keys as $k) {
+                if ($need <= self::EPS) {
+                    break;
+                }
+                $take = round(min($need, max(0.0, $avail[$k])), 4);
+                if ($take <= self::EPS) {
+                    continue;
+                }
+                $parts[] = [$to[$k][0], $to[$k][1], $take, $k];
+                $avail[$k] = round($avail[$k] - $take, 4);
+                $need = round($need - $take, 4);
+            }
+            if ($need > self::EPS) {
+                $all = array_sum(array_map(fn($k) => (float)$groups[$k]['qty'] - (float)($used['qty'][$itemId . '@' . $siteId . '#' . $k] ?? 0.0), $keys));
+                fail($label . ': only ' . self::fig($all, $unit) . ' ' . $unit . ' is loose at ' . $site . ' in ' . (count($keys) === 1 ? ($g['dated'] ? 'the group ' . $g['label'] : 'it') : 'the ' . count($keys) . ' groups chosen')
+                    . ', and the ' . strtolower(self::containerName($itemId)) . ' hold more. Lower the weights' . (count($groups) > count($keys) ? ', or tick another group' : '') . '.');
+            }
+            $rows[] = ['no' => $no, 'pcs' => max(0.0, round(to_num($c['pcs'] ?? 0), 2)), 'qty' => $q, 'prod' => $parts[0][0], 'exp' => $parts[0][1], 'parts' => $parts];
             $total += $q;
         }
         if (!$rows) {
             return null;
         }
         // v8: the kilos each group gives are counted per site (a dispatch may pack the same item at two sites)
-        $k = $itemId . '@' . $siteId . '#' . $key;
-        $used['qty'][$k] = round(($used['qty'][$k] ?? 0.0) + $total, 4);
-        if ($used['qty'][$k] > (float)$g['qty'] + self::EPS) {
-            fail($label . ': only ' . self::fig($g['qty'], $unit) . ' ' . $unit . ' of ' . ($g['dated'] ? 'the group ' . $g['label'] : 'it') . ' is loose at ' . $site
-                . ', and ' . self::fig($used['qty'][$k], $unit) . ' ' . $unit . ' is being put into ' . strtolower(self::containerName($itemId)) . '. Lower the weights, or choose another group.');
+        foreach ($rows as $r) {
+            foreach ($r['parts'] as $pt) {
+                $uk = $itemId . '@' . $siteId . '#' . $pt[3];
+                $used['qty'][$uk] = round(($used['qty'][$uk] ?? 0.0) + $pt[2], 4);
+            }
         }
-        return ['dir' => 'pack', 'rows' => $rows, 'qty' => round($total, 4), 'count' => count($rows), 'prod' => $prod, 'exp' => $exp, 'key' => $key];
+        // a crate with one date carries no parts (its dates are the crate's)
+        foreach ($rows as &$r) {
+            if (count($r['parts']) < 2) {
+                $r['from'] = $r['parts'][0][3];
+                unset($r['parts']);
+            }
+        }
+        unset($r);
+        return ['dir' => 'pack', 'rows' => $rows, 'qty' => round($total, 4), 'count' => count($rows), 'prod' => $prod, 'exp' => $exp, 'key' => $keys[0], 'keys' => $keys];
     }
 
     /** v15: a crate filled from loose stock is typed again just as it was filled (number, weight, heads and dates) */
     private static function samePacked(array $c, array $r): bool
     {
+        // v16: and the same date groups (a crate with two dates)
+        $mine = array_map(fn($p) => ($p[0] ?? '') . '|' . ($p[1] ?? '') . '=' . number_format((float)$p[2], 4, '.', ''), self::parts($c));
+        $typed = !empty($r['parts']) ? array_map(fn($p) => ($p[0] ?? '') . '|' . ($p[1] ?? '') . '=' . number_format((float)$p[2], 4, '.', ''), $r['parts'])
+            : [($r['prod'] ?? '') . '|' . ($r['exp'] ?? '') . '=' . number_format(round((float)($r['qty'] ?? 0), 4), 4, '.', '')];
         return mb_strtolower(trim((string)($r['no'] ?? ''))) === mb_strtolower((string)$c['crate_no'])
             && abs(round((float)($r['qty'] ?? 0), 4) - (float)$c['qty_in']) <= self::EPS
             && abs(round((float)($r['pcs'] ?? 0), 2) - (float)$c['pcs']) < 0.005
             && (string)($r['prod'] ?? '') === (string)($c['production_date'] ?? '')
-            && (string)($r['exp'] ?? '') === (string)($c['expiry_date'] ?? '');
+            && (string)($r['exp'] ?? '') === (string)($c['expiry_date'] ?? '')
+            && $mine === $typed;
     }
 
     /** One crate made from loose stock, with its 'pack' movement. Returns its id. */
@@ -1452,6 +1767,14 @@ final class Crates
             'crate_id' => $id, 'move_date' => $date, 'kind' => 'pack', 'txn_id' => $txnId, 'line_id' => $lineId,
             'qty' => (float)$r['qty'], 'site_id' => $siteId, 'note' => mb_substr($note, 0, 255), 'created_by' => Auth::id(),
         ]);
+        // v16: a crate filled from two (or more) groups: the kilos of each date in it, in the order they come out
+        if (!empty($r['parts']) && count($r['parts']) > 1 && self::partsReady()) {
+            foreach (array_values($r['parts']) as $i => $pt) {
+                DB::insert('crate_parts', ['crate_id' => $id, 'seq' => $i + 1, 'production_date' => $pt[0] ?: null, 'expiry_date' => $pt[1] ?: null,
+                    'qty' => round((float)$pt[2], 4), 'from_lot' => isset($pt[3]) ? mb_substr((string)$pt[3], 0, 25) : null]);
+            }
+            unset(self::$partsCache[DB::databaseName() . ':' . $id]);
+        }
         return $id;
     }
 
@@ -1467,15 +1790,22 @@ final class Crates
             }
             DB::row('SELECT id FROM items WHERE id = :i FOR UPDATE', ['i' => $itemId]);
             // checked again inside the transaction: the loose stock may have moved since the page was opened
-            $have = 0.0;
-            foreach (self::looseGroups($itemId, $siteId) as $g) {
-                if ($g['key'] === $data['key']) {
-                    $have = (float)$g['qty'];
+            // v16: each group chosen (a crate may take kilos of two of them)
+            $need = [];
+            foreach ($data['rows'] as $r) {
+                foreach (!empty($r['parts']) ? $r['parts'] : [[null, null, (float)$r['qty'], $r['from'] ?? $data['key']]] as $pt) {
+                    $need[(string)$pt[3]] = ($need[(string)$pt[3]] ?? 0.0) + (float)$pt[2];
                 }
             }
             $unit = self::baseUnit($itemId);
-            if ((float)$data['qty'] > $have + self::EPS) {
-                fail('Only ' . self::fig($have, $unit) . ' ' . $unit . ' of that group is loose now. Open the window again and lower the weights.');
+            $have = [];
+            foreach (self::looseGroups($itemId, $siteId) as $g) {
+                $have[$g['key']] = (float)$g['qty'];
+            }
+            foreach ($need as $k => $q) {
+                if ($q > ($have[$k] ?? 0.0) + self::EPS) {
+                    fail('Only ' . self::fig($have[$k] ?? 0.0, $unit) . ' ' . $unit . ' of ' . (count($need) > 1 ? 'one of the groups chosen' : 'that group') . ' is loose now. Open the window again and lower the weights.');
+                }
             }
             $cost = TransferClosing::unitCost($itemId);
             $n = 0;

@@ -215,6 +215,17 @@
   }
 
   // ------------------------------------------------------------------ selling: open crates to choose from
+  /** the production and expiry cells of a crate; v16: a crate with two dates shows each, with the kilos of it left, the earliest first */
+  function datesCells(c, expCls) {
+    const days = c.days !== null && c.days !== undefined ? '<small>' + (c.days < 0 ? 'expired' : c.days + 'd left') + '</small>' : '';
+    if (c.parts && c.parts.length > 1) {
+      const unit = esc(state.base || 'kg');
+      return '<td class="crate-prod" data-label="Prod.">' + c.parts.map((pt) => esc(fdate(pt.prod)) || 'None').join('<br>') + '</td>'
+        + '<td class="crate-exp crate-exp-parts' + expCls + '" data-label="Exp.">' + c.parts.map((pt) => (esc(fdate(pt.exp)) || 'None') + ' <small class="crate-part-q">' + fq(pt.qty) + ' ' + unit + '</small>').join('<br>') + days + '</td>';
+    }
+    return '<td class="crate-prod" data-label="Prod.">' + esc(fdate(c.prod)) + '</td><td class="crate-exp' + expCls + '" data-label="Exp.">' + esc(fdate(c.exp)) + days + '</td>';
+  }
+
   function renderOut(chosen) {
     const body = modal.querySelector('[data-cw-body]');
     const pick = {}, figOf = {};
@@ -244,7 +255,7 @@
           + '<td><input type="checkbox" class="form-check-input" data-cw-tick' + (on ? ' checked' : '') + ' aria-label="Take crate ' + esc(c.no) + '"></td>'
           + '<td class="crate-no">' + esc(c.no) + '</td><td class="num crate-heads" data-label="Heads">' + (c.pcs ? fq(c.pcs).replace(/\.00$/, '') : '') + '</td><td class="num crate-left" data-label="' + esc(state.base || 'kg') + '">' + fq(c.qty) + '</td>'
           + (fig ? '<td class="num crate-dfig" data-label="Dispatch"><input class="form-control form-control-sm text-end" inputmode="decimal" data-cw-dfig value="' + esc(df) + '" placeholder="' + esc(qtyToFig(c.qty, base)) + '" aria-label="Dispatch figure of crate ' + esc(c.no) + '"><small data-cw-dconv></small></td>' : '')
-          + '<td class="crate-prod" data-label="Prod.">' + esc(fdate(c.prod)) + '</td><td class="crate-exp' + expCls + '" data-label="Exp.">' + esc(fdate(c.exp)) + (c.days !== null ? '<small>' + (c.days < 0 ? 'expired' : c.days + 'd left') + '</small>' : '') + '</td>'
+          + datesCells(c, expCls)
           + '<td class="num crate-tk" data-label="Take"><input class="form-control form-control-sm text-end crate-take" inputmode="decimal" data-cw-take value="' + esc(take === '' ? '' : q2(take)) + '"' + (whole ? ' readonly tabindex="-1"' : '') + ' aria-label="Take from crate ' + esc(c.no) + '"></td></tr>';
       });
       html += '</tbody><tfoot><tr><th></th><th>Totals</th><th></th><th class="num crate-left" data-label="Left" data-cw-left></th>' + (fig ? '<th></th>' : '') + '<th colspan="2"></th><th class="num crate-tk" data-label="Taken" data-cw-kg>0.00</th></tr></tfoot></table></div>';
@@ -344,7 +355,7 @@
       + '<td><input class="form-control form-control-sm" data-c="no" value="' + esc(c.no || '') + '"' + (c.own ? ' data-own="1"' : '') + ' aria-label="Crate number"></td>'
       + '<td class="num"><input class="form-control form-control-sm text-end" inputmode="decimal" data-c="pcs" value="' + esc(c.pcs ? c.pcs : '') + '" aria-label="Heads"></td>'
       + '<td class="num"><input class="form-control form-control-sm text-end crate-fig" inputmode="decimal" data-c="fig" value="' + esc(c.fig || '') + '" aria-label="Dispatch figure"></td>'
-      + '<td class="num"><input class="form-control form-control-sm text-end crate-kg" inputmode="decimal" data-c="qty" value="' + esc(c.qty ? wq(c.qty) : '') + '" aria-label="Weight"></td>'
+      + '<td class="num"><input class="form-control form-control-sm text-end crate-kg" inputmode="decimal" data-c="qty" value="' + esc(c.qty ? wq(c.qty) : '') + '" aria-label="Weight"><div class="pack-crate-dates" data-c-dates></div></td>'
       + '<td class="text-end"><button type="button" class="btn btn-sm btn-link text-danger p-0" data-cw-del title="Remove this crate" aria-label="Remove this crate"><i class="bi bi-x-lg"></i></button></td></tr>';
   }
   /** v15: a weight as the scale shows it (12.50), kept exact when it has more decimals */
@@ -358,23 +369,31 @@
     const base = esc(state.base || 'kg');
     const one = esc(String(state.container1 || 'Crate').toLowerCase());
     const groups = state.groups || [];
-    if (!state.lot && groups.length) state.lot = groups[0].key;
+    // v16: the groups ticked (one, or two and more: a crate may then hold kilos of both)
+    if (!state.lots) state.lots = String(state.lot || '').split(',').filter((k) => groups.some((g) => g.key === k));
+    // the first group is ticked to start with; the first other group the user ticks takes its place (as a choice of one
+    // group always did), and the next one ticked is added to it
+    if (!state.lots.length && groups.length) { state.lots = [groups[0].key]; state.autoLot = groups.length > 1 ? groups[0].key : null; }
     let html = '';
     if (!groups.length) {
       body.innerHTML = '<div class="crate-empty">No loose stock of this item at ' + esc(state.site || 'this site') + ' to put into ' + esc(String(state.container || 'crates').toLowerCase()) + '.</div>';
       return;
     }
     const dated = groups.some((g) => g.dated);
-    html += '<div class="pack-groups"><div class="pack-groups-head">' + (dated ? 'Production / expiry group the ' + base + ' come from' : 'Loose stock here') + '</div><div class="pack-group-list" role="radiogroup">';
+    html += '<div class="pack-groups"><div class="pack-groups-head">' + (dated ? 'Production / expiry groups the ' + base + ' come from' : 'Loose stock here') + '</div><div class="pack-group-list" role="group" aria-label="Groups the ' + base + ' come from">';
     groups.forEach((g) => {
       const st = g.status === 'expired' ? ' is-expired' : (g.status === 'expiring' ? ' is-near' : '');
-      html += '<label class="pack-group' + st + (g.key === state.lot ? ' is-on' : '') + '"><input type="radio" class="form-check-input" name="cwPackLot" value="' + esc(g.key) + '" data-cw-lot' + (g.key === state.lot ? ' checked' : '') + '>'
+      const on = state.lots.indexOf(g.key) >= 0;
+      html += '<label class="pack-group' + st + (on ? ' is-on' : '') + '"><input type="checkbox" class="form-check-input" name="cwPackLot" value="' + esc(g.key) + '" data-cw-lot' + (on ? ' checked' : '') + '>'
         + '<span class="pack-group-text"><strong>' + (g.dated ? (g.exp ? 'Exp. ' + esc(fdate(g.exp)) : 'No expiry') + (g.prod ? '<small>Prod. ' + esc(fdate(g.prod)) + '</small>' : '') : esc(g.label)) + '</strong>'
-        + '<span class="pack-group-qty">' + fq(g.qty) + ' ' + base + ' loose</span></span></label>';
+        + '<span class="pack-group-qty">' + fq(g.qty) + ' ' + base + ' loose' + (packUsedBy(g.key) > 0.00005 ? '<small>' + fq(packUsedBy(g.key)) + ' on other lines</small>' : '') + '</span></span></label>';
     });
     html += '</div>';
-    const cur = groups.find((g) => g.key === state.lot) || groups[0];
-    html += '<div class="pack-dates"' + (cur && cur.dated ? ' hidden' : '') + '><label>Production date<input type="date" class="form-control form-control-sm" data-cw-pprod value="' + esc(state.prod || '') + '"></label>'
+    if (groups.length > 1) {
+      html += '<p class="pack-mix-hint"><i class="bi bi-layers"></i> Tick two groups or more to fill ' + esc(String(state.container || 'crates').toLowerCase()) + ' from both. The earliest expiry goes in first;'
+        + ' the ' + one + ' in which it runs out takes the rest from the next group and keeps both dates.</p>';
+    }
+    html += '<div class="pack-dates"' + (packNeedsDates() ? '' : ' hidden') + '><label>Production date<input type="date" class="form-control form-control-sm" data-cw-pprod value="' + esc(state.prod || '') + '"></label>'
       + '<label>Expiry date<input type="date" class="form-control form-control-sm" data-cw-pexp value="' + esc(state.exp || '') + '"></label>'
       + '<span class="crate-hint">These ' + base + ' have no dates on file: the dates typed here go on every ' + one + ', and on the ' + base + ' put into it.'
       + (state.why && !(num(state.fixable) > 0.00005) ? ' <a href="' + esc(state.why) + '" target="_blank" rel="noopener">Where they came from</a>' : '') + '</span>'
@@ -389,7 +408,7 @@
       + '. Numbers follow on from the last ' + one + '; typing over a number carries on from it.</span></div>';
     html += '<div class="table-responsive"><table class="table table-sm crate-table crate-pack"><thead><tr><th>Seq</th><th>' + esc(state.container1 || 'Crate') + ' no.</th><th class="num">Heads</th><th class="num">Dispatch</th><th class="num">Weight (' + base + ')</th><th></th></tr></thead><tbody data-cw-rows></tbody>'
       + '<tfoot><tr><th></th><th>Totals</th><th class="num" data-cw-pcs>0</th><th></th><th class="num" data-cw-kg>0.00</th><th></th></tr>'
-      + '<tr class="pack-left"><th colspan="4">Left loose in the group after</th><th class="num" data-cw-after></th><th></th></tr></tfoot></table></div>';
+      + '<tr class="pack-left"><th colspan="4" data-cw-after-label>Left loose in the group after</th><th class="num" data-cw-after></th><th></th></tr></tfoot></table></div>';
     body.innerHTML = W(html);
     const tb = body.querySelector('[data-cw-rows]');
     tb.innerHTML = W(list.map((c, i) => packRow(Object.assign({ own: 1 }, c), i)).join(''));
@@ -425,12 +444,79 @@
     return out;
   }
 
-  /** the group chosen, and how much of it is left once these crates are filled */
-  function packLeft() {
-    const g = (state.groups || []).find((x) => x.key === state.lot);
-    const used = readPack().reduce((a, c) => a + c.qty, 0) + num(state.others && state.others[state.lot]);
-    return g ? q2(num(g.qty) - used) : 0;
+  /** v16: the groups ticked, the earliest expiry first (the order the crates are filled in, as the server fills them) */
+  function packKeys(lots) {
+    const pick = lots || state.lots || [];
+    const gs = (state.groups || []).filter((g) => pick.indexOf(g.key) >= 0);
+    gs.sort((a, b) => {
+      const ka = [a.exp ? 0 : 1, a.exp || '', a.prod ? 0 : 1, a.prod || ''], kb = [b.exp ? 0 : 1, b.exp || '', b.prod ? 0 : 1, b.prod || ''];
+      for (let i = 0; i < 4; i++) { if (ka[i] < kb[i]) return -1; if (ka[i] > kb[i]) return 1; }
+      return 0;
+    });
+    return gs.map((g) => g.key);
   }
+  /** v16: what the other lines of the document take from a group (state.others: {key: kg}, or the other lines: [{keys, qtys}]) */
+  function packUsedBy(key) {
+    const o = state.others;
+    if (!o) return 0;
+    if (!Array.isArray(o)) return num(o[key]);
+    if (!state.othersUsed) {
+      const avail = {};
+      (state.groups || []).forEach((g) => { avail[g.key] = num(g.qty); });
+      const used = {};
+      o.forEach((line) => {
+        const f = packFill((line.qtys || []).map(num), packKeys(line.keys || []), avail);
+        Object.keys(f.took).forEach((k) => { used[k] = (used[k] || 0) + f.took[k]; avail[k] = q2(avail[k] - f.took[k]); });
+      });
+      state.othersUsed = used;
+    }
+    return num(state.othersUsed[key]);
+  }
+  /** v16: the crates filled in turn from the groups (keys in order) with what each has (avail): each crate's parts */
+  function packFill(qtys, keys, avail) {
+    const left = {};
+    keys.forEach((k) => { left[k] = q2(num(avail[k])); });
+    const rows = [], took = {};
+    let short = 0;
+    qtys.forEach((q) => {
+      let need = q2(q);
+      const parts = [];
+      keys.forEach((k) => {
+        if (need <= 0.00005) return;
+        const t = q2(Math.min(need, Math.max(0, left[k])));
+        if (t <= 0.00005) return;
+        parts.push({ key: k, qty: t });
+        left[k] = q2(left[k] - t); took[k] = q2((took[k] || 0) + t); need = q2(need - t);
+      });
+      if (need > 0.00005) short = q2(short + need);
+      rows.push(parts);
+    });
+    return { rows, left, took, short };
+  }
+  /** v16: the fill of the crates in the window, from the groups ticked less what the other lines take */
+  function packNow() {
+    const keys = packKeys(), avail = {};
+    (state.groups || []).forEach((g) => { avail[g.key] = q2(num(g.qty) - packUsedBy(g.key)); });
+    const qtys = [];
+    modal.querySelectorAll('[data-cw-rows] tr').forEach((tr) => { qtys.push(q2(tr.querySelector('[data-c="qty"]').value)); });
+    return Object.assign(packFill(qtys, keys, avail), { keys });
+  }
+  /** a group without dates is ticked: the dates typed for it go on its kilos in the crates */
+  function packNeedsDates() {
+    return (state.groups || []).some((g) => !g.dated && (state.lots || []).indexOf(g.key) >= 0);
+  }
+  /** what the groups ticked hold for these crates once they are filled (below zero: the crates hold more) */
+  function packLeft() {
+    const f = packNow();
+    return f.keys.length ? q2(f.keys.reduce((a, k) => a + f.left[k], 0) - f.short) : 0;
+  }
+  const groupName = (k) => {
+    const g = (state.groups || []).find((x) => x.key === k) || {};
+    if (g.dated) return g.exp ? 'Exp. ' + fdate(g.exp) : 'Prod. ' + fdate(g.prod);
+    // the stock without dates takes the dates typed for it
+    const pe = modal.querySelector('[data-cw-pexp]'), pp = modal.querySelector('[data-cw-pprod]');
+    return pe && pe.value ? 'Exp. ' + fdate(pe.value) : (pp && pp.value ? 'Prod. ' + fdate(pp.value) : 'No dates');
+  };
 
   function pickOldest() {
     const need = num(modal.querySelector('[data-cw-need]').value);
@@ -455,7 +541,7 @@
       + (isLoose
         ? '<td class="crate-no crate-loose-name">Loose<small>not in a crate</small></td><td></td><td></td><td></td>'
         : '<td class="crate-no">' + esc(c.no) + '</td><td class="num">' + (c.pcs ? fq(c.pcs).replace(/\.00$/, '') : '') + '</td>'
-          + '<td class="crate-prod" data-label="Prod.">' + esc(fdate(c.prod)) + '</td><td class="crate-exp' + expCls + '" data-label="Exp.">' + esc(fdate(c.exp)) + (c.days !== null && c.days !== undefined ? '<small>' + (c.days < 0 ? 'expired' : c.days + 'd left') + '</small>' : '') + '</td>')
+          + datesCells(c, expCls))
       + '<td class="num crate-now">' + fq(left) + (isLoose ? '' : '<small>of ' + fq(c.qin) + '</small>') + '</td>'
       + '<td class="num"><input class="form-control form-control-sm text-end" inputmode="decimal" data-cw-new value="' + esc(nw) + '" placeholder="' + esc(fq(left)) + '" aria-label="New weight of ' + (isLoose ? 'the loose stock' : 'crate ' + esc(c.no)) + '"></td>'
       + '<td class="num"><input class="form-control form-control-sm text-end" inputmode="decimal" data-cw-diff value="' + esc(nw === '' ? '' : sign(d)) + '" aria-label="Adjustment of ' + (isLoose ? 'the loose stock' : 'crate ' + esc(c.no)) + '"></td></tr>';
@@ -557,8 +643,25 @@
     if (state.dir === 'pack') {
       readPack().forEach((c) => { kg += c.qty; pcs += num(c.pcs); n++; });
       const p = modal.querySelector('[data-cw-pcs]'); if (p) p.textContent = fq(pcs).replace(/\.00$/, '');
+      // v16: the dates each crate gets (shown when two or more groups are ticked), and what each group has left
+      const f = packNow(), many = f.keys.length > 1, unit = state.base || 'kg';
+      modal.querySelectorAll('[data-cw-rows] tr').forEach((tr, i) => {
+        const el = tr.querySelector('[data-c-dates]');
+        if (!el) return;
+        const parts = f.rows[i] || [];
+        el.textContent = many && parts.length ? parts.map((pt) => groupName(pt.key) + (parts.length > 1 ? ' ' + fq(pt.qty) + ' ' + unit : '')).join(' + ') : '';
+        el.classList.toggle('is-mixed', parts.length > 1);
+        tr.classList.toggle('is-mixed', parts.length > 1);
+      });
       const a = modal.querySelector('[data-cw-after]');
-      if (a) { const left = packLeft(); a.textContent = fq(left) + ' ' + (state.base || 'kg'); a.closest('tr').classList.toggle('is-over', left < -0.00005); }
+      if (a) {
+        const left = packLeft();
+        const lab = modal.querySelector('[data-cw-after-label]');
+        if (lab) lab.textContent = many ? 'Left loose in the groups after' : 'Left loose in the group after';
+        a.innerHTML = many ? f.keys.map((k) => '<span class="pack-left-g">' + esc(groupName(k)) + ' <b>' + fq(f.left[k]) + '</b> ' + esc(unit) + '</span>').join('') + (f.short > 0.00005 ? '<span class="pack-left-g is-over">Short <b>' + fq(f.short) + '</b> ' + esc(unit) + '</span>' : '')
+          : esc(fq(left) + ' ' + unit);
+        a.closest('tr').classList.toggle('is-over', left < -0.00005);
+      }
     } else if (state.dir === 'in') {
       readIn().forEach((c) => { kg += c.qty; pcs += num(c.pcs); n++; });
       const p = modal.querySelector('[data-cw-pcs]'); if (p) p.textContent = fq(pcs).replace(/\.00$/, '');
@@ -623,11 +726,19 @@
           const f = n.querySelector('[data-c="pcs"]');
           if (f && f.dataset.own !== '1') f.value = el.value;
         }
+      } else if (el.matches('[data-cw-pprod], [data-cw-pexp]')) {
+        totals();
       } else if (el.matches('[data-cw-lot]')) {
-        state.lot = el.value;
+        // v16: one group or several
+        if (state.autoLot && el.checked && el.value !== state.autoLot) {
+          modal.querySelectorAll('[data-cw-lot]').forEach((x) => { if (x.value === state.autoLot) x.checked = false; });
+        }
+        state.autoLot = null;
+        state.lots = Array.prototype.slice.call(modal.querySelectorAll('[data-cw-lot]:checked')).map((x) => x.value);
+        state.lot = state.lots.join(',');
         modal.querySelectorAll('.pack-group').forEach((l) => l.classList.toggle('is-on', l.querySelector('input').checked));
-        const g = (state.groups || []).find((x) => x.key === state.lot);
-        const d = modal.querySelector('.pack-dates'); if (d) d.hidden = !!(g && g.dated);
+        const d = modal.querySelector('.pack-dates'); if (d) d.hidden = !packNeedsDates();
+        totals();
       }
     }
     if (el.matches('[data-cw-dfig]')) dispatchFig(el);
@@ -734,10 +845,13 @@
         if (k && seen[k]) { alert('Number ' + c.no + ' is typed twice.'); return; }
         seen[k] = 1;
       }
-      if (packLeft() < -0.00005) { alert('The ' + (state.container || 'crates').toLowerCase() + ' hold more than the loose stock of the group chosen. Lower the weights, or choose another group.'); return; }
+      const keys = packKeys();
+      if (list.length && !keys.length) { alert('Tick the group the ' + (state.base || 'kg') + ' come from.'); return; }
+      if (packLeft() < -0.00005) { alert('The ' + (state.container || 'crates').toLowerCase() + ' hold more than the loose stock of the ' + (keys.length > 1 ? 'groups ticked' : 'group chosen') + '. Lower the weights, or ' + ((state.groups || []).length > keys.length ? 'tick another group.' : 'take fewer.')); return; }
       const pp = modal.querySelector('[data-cw-pprod]'), pe = modal.querySelector('[data-cw-pexp]');
-      const g = (state.groups || []).find((x) => x.key === state.lot) || {};
-      const extra = { lot: state.lot || '', prod: g.dated ? '' : (pp ? pp.value : ''), exp: g.dated ? '' : (pe ? pe.value : ''), label: g.label || '' };
+      const undated = packNeedsDates();
+      const labels = keys.map((k) => ((state.groups || []).find((x) => x.key === k) || {}).label || '');
+      const extra = { lot: keys.join(','), prod: undated ? (pp ? pp.value : '') : '', exp: undated ? (pe ? pe.value : '') : '', label: labels.join(' and ') };
       if (extra.prod && extra.exp && extra.exp < extra.prod) { alert('The expiry date is before the production date.'); return; }
       const total = q2(list.reduce((a, c) => a + num(c.qty), 0));
       if (state.onSave) state.onSave(list, { qty: total, count: list.length }, extra);

@@ -8,7 +8,7 @@ declare(strict_types=1);
  */
 final class Schema
 {
-    private const FLAG = 'schema_ok_2027_06_28';
+    private const FLAG = 'schema_ok_2027_07_12';
 
     /**
      * file => one cheap probe.
@@ -170,6 +170,8 @@ final class Schema
         // distribution v14: the ready-made U/M set Kilos and sacks (data only: the set, its units and a marker setting)
         'database/migrations/2027_06_28_kilos_and_sacks.sql' =>
             ['SELECT COUNT(*) FROM settings WHERE setting_key = \'uom_kilos_sacks\'', 1],
+        // distribution v16: a crate with kilos of two (or more) production / expiry dates (the table of its date groups)
+        'database/migrations/2027_07_12_crate_parts.sql' => 'SELECT COUNT(*) FROM crate_parts WHERE 1 = 0',
     ];
 
     private static ?array $pending = null;

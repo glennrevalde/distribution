@@ -41,6 +41,55 @@ handle_post(function () use ($pageKey) {
     $unit = Crates::baseUnit($itemId);
     [$fp, $fe] = Lots::split((string)($data['key'] ?? '|'));
     $redate = Lots::itemTracked($itemId) && Lots::key($fp, $fe) !== Lots::key($data['prod'] ?? null, $data['exp'] ?? null);
+    // v16: two groups ticked or more, one of them without dates: its kilos take the dates typed for them (a date change),
+    // then the crates are filled; a crate may hold kilos of two groups
+    $none = Lots::key(null, null);
+    $mixDates = null;
+    $mixQty = 0.0;
+    if (count($data['keys'] ?? []) > 1 && Lots::itemTracked($itemId) && in_array($none, $data['keys'], true)) {
+        foreach ($data['rows'] as $r) {
+            foreach (!empty($r['parts']) ? $r['parts'] : [[$r['prod'] ?? null, $r['exp'] ?? null, (float)$r['qty'], $r['from'] ?? $data['key']]] as $pt) {
+                if ((string)$pt[3] === $none) {
+                    $mixDates = [$pt[0] ?: null, $pt[1] ?: null];
+                    $mixQty += (float)$pt[2];
+                }
+            }
+        }
+        if (!$mixDates || Lots::key($mixDates[0], $mixDates[1]) === $none || $mixQty <= Crates::EPS) {
+            $mixDates = null;
+        }
+    }
+    if ($mixDates) {
+        $newKey = Lots::key($mixDates[0], $mixDates[1]);
+        [$txnId, $n] = DB::tx(function () use ($siteId, $date, $itemId, $mixDates, $mixQty, $newKey, $none, $data, $note) {
+            $t = LotCheck::changeDates($siteId, $date, [['item_id' => $itemId, 'qty' => round($mixQty, 4), 'from' => [null, null], 'to' => $mixDates]],
+                'Loose stock put into ' . strtolower(Crates::containerName($itemId)) . ' with its production and expiry dates' . ($note !== '' ? ' - ' . $note : ''),
+                'Convert Kilos to Crates: dates given to loose stock without dates');
+            // the kilos that had no dates now carry the dates typed: the crates take them from that group
+            foreach ($data['rows'] as &$r) {
+                if (!empty($r['parts'])) {
+                    foreach ($r['parts'] as &$pt) {
+                        if ((string)$pt[3] === $none) {
+                            $pt[3] = $newKey;
+                        }
+                    }
+                    unset($pt);
+                } elseif ((string)($r['from'] ?? '') === $none) {
+                    $r['from'] = $newKey;
+                }
+            }
+            unset($r);
+            $data['keys'] = array_map(fn($k) => $k === $none ? $newKey : $k, $data['keys']);
+            $data['key'] = $data['keys'][0];
+            return [$t, Crates::packAt($itemId, $siteId, $data, $note, $date)];
+        });
+        $nos = DB::column("SELECT crate_no FROM crates WHERE item_id = :i AND site_id = :s AND receive_txn_id IS NULL ORDER BY id DESC LIMIT " . (int)$n, ['i' => $itemId, 's' => $siteId]);
+        sort($nos, SORT_NATURAL);
+        flash('success', $n . ' ' . strtolower(Crates::containerName($itemId, $n !== 1)) . ' filled: ' . Crates::fig($data['qty'], $unit) . ' ' . $unit . ' of ' . $it['code']
+            . ' is now followed crate by crate (' . ($n === 1 ? 'no. ' . $nos[0] : 'nos. ' . reset($nos) . ' to ' . end($nos)) . '), with '
+            . Lots::label($mixDates[0], $mixDates[1]) . ' on the ' . Crates::fig($mixQty, $unit) . ' ' . $unit . ' that had no dates (' . Txn::ref(Txn::load($txnId)) . ').');
+        redirect(url($pageKey, ['site_id' => $siteId]));
+    }
     if ($redate) {
         // v5: loose stock without dates given the dates typed: the stock itself moves to those dates (a date change, at
         // the same value), so the crates and the stock they hold carry the same dates
@@ -86,7 +135,8 @@ $canCreate = Access::can($pageKey, 'create');
 layout_start('Convert Kilos to Crates', ['actions' => page_link('inv.crate_convert', [], 'Convert Crates to Kilos', 'btn-outline-secondary', 'arrow-left-right')
     . ' ' . page_link('inv.crates', [], 'Crate Center', 'btn-outline-secondary', 'boxes')]);
 ?>
-<p class="text-muted small page-lead">Loose stock put into crates where it is: pick the production / expiry group, then type each crate's weight as the scale reads it (1330 for 13.30 kg).
+<p class="text-muted small page-lead">Loose stock put into crates where it is: tick the production / expiry group, then type each crate's weight as the scale reads it (1330 for 13.30 kg).
+  Tick two groups to fill crates from both: the earliest expiry goes in first, and the crate in which it runs out takes the rest from the next group and keeps both dates.
   From then on the stock is followed and sold crate by crate. Nothing is posted to the books; the quantity and the value on hand stay the same.
   Loose stock without dates that is given dates in the crate window takes those dates as well: the change is kept as a date change on Adjustments.
   To fill crates as the stock leaves for a van or outlet, use <?= safe_link('inv.dispatch', ['a' => 'new'], 'Dispatch Inventory') ?>.</p>
@@ -149,7 +199,7 @@ layout_start('Convert Kilos to Crates', ['actions' => page_link('inv.crate_conve
       if (!same) { f('crates').value = ''; f('lot').value = ''; f('prod').value = ''; f('exp').value = ''; }
       last = btn;
       window.CrateWindow.open({ dir: 'pack', title: btn.dataset.title, base: d.base || 'kg', figure: true, container: d.container || 'Crates', container1: d.container1 || 'Crate',
-        sub: (d.label || 'Kilos to Crates') + ' at ' + (d.site || 'this site') + '. The crates take the dates of the group the stock comes from.',
+        sub: (d.label || 'Kilos to Crates') + ' at ' + (d.site || 'this site') + '. The crates take the dates of the groups the stock comes from.',
         groups: d.groups || [], site: d.site, next: d.next || '1', value: f('crates').value, own: f('crates'), lot: f('lot').value, prod: f('prod').value, exp: f('exp').value, defaultCount: 5,
         fixable: d.fixable || 0, why: d.why || '',
         onSave: (list, tot, extra) => {

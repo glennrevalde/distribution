@@ -535,6 +535,11 @@ function crate_notes(int $txnId): array
             $itemId = $itemId ?: (int)DB::value('SELECT item_id FROM crates WHERE id = :c', ['c' => $r['crate_id']]);
             $base = $base ?: Crates::baseUnit($itemId);
             $exp = $r['expiry_date'] ? ', exp. ' . fdate($r['expiry_date']) : '';
+            // v16: a crate filled from two groups has two expiry dates
+            $cp = Crates::partsOfId((int)$r['crate_id']);
+            if (count($cp) > 1) {
+                $exp = ', exp. ' . implode(' and ', array_map(fn($p) => $p[1] ? fdate($p[1]) : 'none', $cp));
+            }
             if (in_array($r['kind'], ['sale', 'shrink', 'shortage'], true) && !(int)$r['whole']) {
                 $parts[] = $r['crate_no'] . ' (' . qty($r['qty']) . ' of ' . qty($r['qty_in']) . ' ' . $base . $exp . ')';
             } elseif ($r['kind'] === 'transfer') {

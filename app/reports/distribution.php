@@ -118,13 +118,19 @@ Report::define('crate_detail', [
                 $sub = ['item' => 'Total ' . $c['code'], 'crate' => 0, 'pcs' => 0.0, 'qty_in' => 0.0, 'qty_left' => 0.0];
                 $lastKey = $key;
             }
-            $days = $c['expiry_date'] ? (int)floor((strtotime($c['expiry_date']) - strtotime(today())) / 86400) : null;
-            $rows[] = [
-                'item' => '', 'crate' => $c['crate_no'], 'pcs' => (float)$c['pcs'], 'qty_in' => (float)$c['qty_in'], 'qty_left' => (float)$c['qty_left'], 'unit' => $c['base_unit'] ?: 'kg',
-                'prod' => $c['production_date'], 'exp' => $c['expiry_date'], 'days' => $days, 'received' => $c['received_date'], 'vendor' => $c['vendor'],
-                'status' => Crates::statusText($c['status']),
-                '_links' => ['crate' => Report::link('inv.crates', ['a' => 'view', 'id' => $c['id']])], '_class' => 'indent-1',
-            ];
+            // v16: a crate filled from two date groups gives a row for each date, with the kilos of it (the crate counted once)
+            $dates = Crates::partsWithLeft($c);
+            foreach ($dates as $k => [$dp, $de, $din, $dleft]) {
+                $one = count($dates) === 1;
+                $days = $de ? (int)floor((strtotime($de) - strtotime(today())) / 86400) : null;
+                $rows[] = [
+                    'item' => '', 'crate' => $c['crate_no'], 'pcs' => $k === 0 ? (float)$c['pcs'] : null,
+                    'qty_in' => $one ? (float)$c['qty_in'] : $din, 'qty_left' => $one ? (float)$c['qty_left'] : $dleft, 'unit' => $c['base_unit'] ?: 'kg',
+                    'prod' => $one ? $c['production_date'] : $dp, 'exp' => $one ? $c['expiry_date'] : $de, 'days' => $days, 'received' => $c['received_date'], 'vendor' => $c['vendor'],
+                    'status' => Crates::statusText($c['status']) . ($one ? '' : ', date ' . ($k + 1) . ' of ' . count($dates)),
+                    '_links' => ['crate' => Report::link('inv.crates', ['a' => 'view', 'id' => $c['id']])], '_class' => 'indent-1',
+                ];
+            }
             $sub['crate']++;
             $sub['pcs'] += (float)$c['pcs'];
             $sub['qty_in'] += (float)$c['qty_in'];
@@ -142,7 +148,8 @@ Report::define('crate_detail', [
                 ['key' => 'prod', 'label' => 'Production date', 'type' => 'date'], ['key' => 'exp', 'label' => 'Expiry date', 'type' => 'date'], ['key' => 'days', 'label' => 'Days left', 'type' => 'int'],
                 ['key' => 'received', 'label' => 'Received', 'type' => 'date'], ['key' => 'vendor', 'label' => 'Supplier', 'optional' => true], ['key' => 'status', 'label' => 'Status']],
             'rows' => $rows, 'totals' => $tot,
-            'notes' => 'Each crate of each item, with the kilos (or packs) it came with and what is left in it. The crate number counts the crates in the subtotals.',
+            'notes' => 'Each crate of each item, with the kilos (or packs) it came with and what is left in it. The crate number counts the crates in the subtotals. '
+                . 'A crate filled from two production / expiry groups has a line for each date, with the kilos of that date.',
         ];
     },
 ]);
@@ -169,18 +176,25 @@ Report::define('crates_sold', [
         $rows = [];
         $tot = ['date' => 'TOTAL', 'qty' => 0.0];
         $whole = 0;
-        foreach (DB::all("SELECT m.*, c.crate_no, c.qty_in, c.production_date, c.expiry_date, c.pcs, i.code, i.name, us.base_unit, cu.name AS customer, tx.txn_type, tx.txn_no, s.name AS site
+        foreach (DB::all("SELECT m.*, c.crate_no, c.qty_in, c.production_date, c.expiry_date, c.pcs, i.code, i.name, us.base_unit, cu.name AS customer, tx.txn_type, tx.txn_no, s.name AS site,
+                                 c.qty_in - COALESCE((SELECT SUM(x.qty) FROM crate_movements x WHERE x.crate_id = m.crate_id AND x.id < m.id
+                                                        AND x.kind IN ('" . implode("','", Crates::TAKE_KINDS) . "')), 0) AS w_before
                             FROM crate_movements m JOIN crates c ON c.id = m.crate_id JOIN items i ON i.id = c.item_id JOIN transactions tx ON tx.id = m.txn_id
                             LEFT JOIN uom_sets us ON us.id = i.uom_set_id LEFT JOIN customers cu ON cu.id = m.customer_id LEFT JOIN sites s ON s.id = m.site_id
                            WHERE $w $sf ORDER BY m.move_date, m.id", $p) as $r) {
-            $days = $r['expiry_date'] ? (int)floor((strtotime($r['expiry_date']) - strtotime($r['move_date'])) / 86400) : null;
-            $rows[] = [
-                'date' => $r['move_date'], 'doc' => Txn::label($r['txn_type']) . ' ' . $r['txn_no'], 'customer' => $r['customer'] ?: 'Walk-in', 'site' => $r['site'],
-                'item' => $r['code'], 'desc' => $r['name'], 'crate' => $r['crate_no'], 'how' => (int)$r['whole'] ? 'Whole crate' : 'Part of the crate',
-                'qty' => (float)$r['qty'], 'unit' => $r['base_unit'] ?: 'kg', 'qty_in' => (float)$r['qty_in'], 'prod' => $r['production_date'], 'exp' => $r['expiry_date'], 'days' => $days,
-                '_links' => ['doc' => Report::txnLink(['txn_type' => $r['txn_type'], 'txn_id' => $r['txn_id']]), 'crate' => Report::link('inv.crates', ['a' => 'view', 'id' => $r['crate_id']])],
-                '_class' => $days !== null && $days < 0 ? 'lot-expired-row' : '',
-            ];
+            // v16: kilos sold from a crate with two dates came off its earliest date first: a row for each date sold
+            $parts = Crates::parts(['id' => $r['crate_id'], 'production_date' => $r['production_date'], 'expiry_date' => $r['expiry_date'], 'qty_in' => $r['qty_in']]);
+            $sold = count($parts) > 1 ? Crates::split($parts, (float)$r['qty_in'] - (float)$r['w_before'], (float)$r['qty']) : [[$r['production_date'], $r['expiry_date'], (float)$r['qty']]];
+            foreach ($sold as [$sp, $se, $sq]) {
+                $days = $se ? (int)floor((strtotime($se) - strtotime($r['move_date'])) / 86400) : null;
+                $rows[] = [
+                    'date' => $r['move_date'], 'doc' => Txn::label($r['txn_type']) . ' ' . $r['txn_no'], 'customer' => $r['customer'] ?: 'Walk-in', 'site' => $r['site'],
+                    'item' => $r['code'], 'desc' => $r['name'], 'crate' => $r['crate_no'], 'how' => (int)$r['whole'] ? 'Whole crate' : 'Part of the crate',
+                    'qty' => (float)$sq, 'unit' => $r['base_unit'] ?: 'kg', 'qty_in' => (float)$r['qty_in'], 'prod' => $sp, 'exp' => $se, 'days' => $days,
+                    '_links' => ['doc' => Report::txnLink(['txn_type' => $r['txn_type'], 'txn_id' => $r['txn_id']]), 'crate' => Report::link('inv.crates', ['a' => 'view', 'id' => $r['crate_id']])],
+                    '_class' => $days !== null && $days < 0 ? 'lot-expired-row' : '',
+                ];
+            }
             $tot['qty'] += (float)$r['qty'];
             $whole += (int)$r['whole'];
         }
@@ -192,7 +206,7 @@ Report::define('crates_sold', [
                 ['key' => 'exp', 'label' => 'Expiry date', 'type' => 'date'], ['key' => 'days', 'label' => 'Days to expiry when sold', 'type' => 'int']],
             'rows' => $rows, 'totals' => $tot,
             'notes' => 'Every crate sold from ' . fdate($f['from']) . ' to ' . fdate($f['to']) . ' on invoices, sales receipts and the POS: whole crates and kilos taken out of a crate, '
-                . 'with the production and expiry dates of the crate. ' . $whole . ' whole crate(s) in the period.',
+                . 'with the production and expiry dates of the crate (a crate holding two dates gives a line for each date sold). ' . $whole . ' whole crate(s) in the period.',
         ];
     },
 ]);

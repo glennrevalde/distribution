@@ -538,6 +538,21 @@ td.exp-past { color: var(--bad); font-weight: 600; }
 /* one crate: its tag and its facts */
 .crate-sheet { display: grid; grid-template-columns: 220px 1fr; gap: 1.25rem; align-items: start; }
 @media (max-width: 767.98px) { .crate-sheet { grid-template-columns: 1fr; } }
+/* v16: a crate with two dates */
+.crate-dates > span { display: block; white-space: nowrap; line-height: 1.35; }
+.crate-dates > span + span { margin-top: .1rem; }
+.crate-dates > span small { color: var(--steel); font-size: .74rem; margin-left: .15rem; }
+.crate-dates > span.is-out { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); }
+.crate-dates > span.is-out .small { text-decoration: none; }
+.crate-parts-lead { padding: .65rem 1rem .4rem; line-height: 1.45; }
+.crate-parts-table tr.is-out td { color: var(--muted); }
+@media (max-width: 575.98px) {
+  .crate-parts-table thead { display: none; }
+  .crate-parts-table, .crate-parts-table tbody { display: block; }
+  .crate-parts-table tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem .75rem; padding: .55rem 1rem; border-bottom: 1px solid var(--line-soft); }
+  .crate-parts-table tbody td { display: block; border: 0; padding: 0; text-align: left !important; }
+  .crate-parts-table tbody td::before { content: attr(data-label); display: block; font-size: .68rem; color: var(--steel); }
+}
 .crate-tag {
   position: relative; padding: 1.1rem 1rem 1rem; border-radius: 12px; color: var(--rail); overflow: hidden;
   background: repeating-linear-gradient(180deg, var(--crate) 0 22px, #e0a900 22px 26px);
@@ -1058,6 +1073,19 @@ tr.row-copied > td { animation: rowNew 1s ease-out; }
 .crate-pack tfoot tr.pack-left th { font-weight: 500; color: var(--steel); border-top: 0; padding-top: 0; }
 .crate-pack tfoot tr.pack-left.is-over th { color: var(--bad); font-weight: 700; }
 .crate-modal.is-pack .scale-readout { background: var(--scale-face); }
+/* v16: a crate may take kilos of two groups (two expiry dates) */
+.pack-group-qty small { display: block; font-family: var(--font); font-size: .72rem; color: var(--steel); }
+.pack-mix-hint { display: flex; gap: .45rem; align-items: flex-start; margin: .6rem 0 0; font-size: .8rem; line-height: 1.45; color: var(--ink-soft); }
+.pack-mix-hint .bi { color: var(--crate-deep); font-size: .95rem; line-height: 1.3; }
+.pack-crate-dates { margin-top: .2rem; font-size: .72rem; line-height: 1.3; color: var(--steel); text-align: right; white-space: normal; }
+.pack-crate-dates:empty { display: none; }
+.pack-crate-dates.is-mixed { color: var(--crate-deep); font-weight: 600; }
+.crate-pack tbody tr.is-mixed > td { background: var(--crate-tint); }
+.crate-pack tfoot [data-cw-after] .pack-left-g { display: block; white-space: nowrap; }
+.crate-pack tfoot [data-cw-after] .pack-left-g b { font-family: var(--font-gauge); color: var(--ink-2); }
+.crate-pack tfoot [data-cw-after] .pack-left-g.is-over, .crate-pack tfoot [data-cw-after] .pack-left-g.is-over b { color: var(--bad); }
+.crate-exp small.crate-part-q { display: inline; margin-left: .2rem; color: var(--steel); }
+.crate-exp.is-expired small.crate-part-q, .crate-exp.is-near small.crate-part-q { color: inherit; }
 
 @media (max-width: 575.98px) {
   .crate-figfind { flex: 1 1 100%; }
@@ -1085,6 +1113,8 @@ tr.row-copied > td { animation: rowNew 1s ease-out; }
   .crate-pack tfoot tr { display: flex; justify-content: space-between; gap: .5rem; padding: .4rem .2rem; }
   .crate-pack tfoot th { border: 0; padding: 0; }
   .crate-pack tfoot th:empty { display: none; }
+  .pack-crate-dates { text-align: left; }
+  .crate-pack tfoot [data-cw-after] .pack-left-g { white-space: normal; text-align: right; }
 
   /* Dispatch Inventory on a phone: the item across the line; on hand and conversion under it; the quantity and the crates under them */
   #dsTable > thead { display: none; }
@@ -1626,6 +1656,10 @@ tr.ds-just-added > td { animation: ds-added 1.4s var(--ease); }
 .drq-find .bi { position: absolute; left: .65rem; top: 50%; transform: translateY(-50%); color: var(--steel-2); font-size: .85rem; pointer-events: none; }
 .drq-find .form-control { padding-left: 1.95rem; }
 .drq-only { display: inline-flex; align-items: center; gap: .45rem; margin: 0; font-size: .88rem; color: var(--ink-2); cursor: pointer; white-space: nowrap; }
+/* v16: Inventory Center, "Do not show items with zero balance" and the count */
+.ic-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .9rem; margin-top: .55rem; }
+.ic-nz { display: inline-flex; align-items: center; gap: .45rem; margin: 0; font-size: .86rem; color: var(--ink-2); cursor: pointer; }
+.ic-nz .form-check-input { margin: 0; flex: none; }
 .drq-legend { flex: 1 1 18rem; font-size: .8rem; color: var(--steel); }
 .drq-scroll { max-height: 70vh; }
 .drq-grid { border-collapse: separate; border-spacing: 0; }

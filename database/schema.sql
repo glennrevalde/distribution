@@ -2070,6 +2070,21 @@ CREATE TABLE crate_movements (
   CONSTRAINT fk_cm_crate FOREIGN KEY (crate_id) REFERENCES crates(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- v16: the date groups of a crate filled from more than one group of loose stock (a crate with one date has no row:
+-- its dates are on the crate). The kilos come out in seq order: the earliest expiry first.
+DROP TABLE IF EXISTS crate_parts;
+CREATE TABLE crate_parts (
+  id              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  crate_id        BIGINT UNSIGNED NOT NULL,
+  seq             SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  production_date DATE NULL,
+  expiry_date     DATE NULL,
+  qty             DECIMAL(15,4) NOT NULL DEFAULT 0,       -- base units of this date put in the crate
+  from_lot        VARCHAR(25)  NULL,                      -- the group of loose stock they came from ("prod|exp"; "|" no dates)
+  KEY ix_crate_parts (crate_id, seq),
+  CONSTRAINT fk_cp_crate FOREIGN KEY (crate_id) REFERENCES crates(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- Distribution (v2): Inventory Transfer Closing. The van salesman (or an outlet) remits the day and sends back what

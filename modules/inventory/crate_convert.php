@@ -46,6 +46,7 @@ $crates = Access::siteAllowed($siteId) ? DB::all(
       WHERE $where ORDER BY i.code, (c.expiry_date IS NULL), c.expiry_date, c.id",
     $params
 ) : [];
+Crates::primeParts(array_column($crates, 'id'));   // v16: the crates with two dates
 $itemOpts = DB::pairs("SELECT DISTINCT i.id, CONCAT(i.code, ' - ', i.name) FROM items i JOIN crates c ON c.item_id = i.id AND c.status = 'open' ORDER BY i.code");
 
 layout_start('Convert Crates to Kilos', ['actions' => page_link('inv.crates', [], 'Crate Center', 'btn-outline-secondary', 'boxes')]);
@@ -67,7 +68,7 @@ layout_start('Convert Crates to Kilos', ['actions' => page_link('inv.crates', []
       <tr><td><input type="checkbox" class="form-check-input conv-tick" name="ids[]" value="<?= (int)$c['id'] ?>"<?= in_array((int)$c['id'], $picked, true) ? ' checked' : '' ?> data-qty="<?= h((string)$c['qty_left']) ?>" aria-label="Convert crate <?= h($c['crate_no']) ?>"></td>
         <td class="crate-no"><?= h($c['crate_no']) ?></td><td><strong><?= h($c['code']) ?></strong> <span class="small text-muted"><?= h($c['item_name']) ?></span></td>
         <td class="num"><?= (float)$c['pcs'] > 0 ? qty($c['pcs']) : '' ?></td><td class="num"><?= qty($c['qty_in']) ?></td><td class="num"><?= qty($c['qty_left']) ?> <?= h($c['base_unit'] ?: 'kg') ?></td>
-        <td><?= h(fdate($c['production_date'])) ?></td><td><?= h(fdate($c['expiry_date'])) ?></td><td><?= h(fdate($c['received_date'])) ?></td></tr>
+        <?= Crates::dateCells($c, '', $c['base_unit'] ?: 'kg') ?><td><?= h(fdate($c['received_date'])) ?></td></tr>
     <?php endforeach; ?>
     <?php if (!$crates): ?><tr><td colspan="9" class="empty-row">No open crate at this site<?= $itemId ? ' for this item' : '' ?>.</td></tr><?php endif; ?>
     </tbody>

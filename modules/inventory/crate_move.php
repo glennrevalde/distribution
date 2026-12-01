@@ -62,6 +62,7 @@ $crates = Access::siteAllowed($fromId) ? DB::all(
       WHERE c.status = 'open' AND c.site_id = :s ORDER BY i.code, (c.expiry_date IS NULL), c.expiry_date, c.id",
     ['s' => $fromId]
 ) : [];
+Crates::primeParts(array_column($crates, 'id'));   // v16: the crates with two dates
 $toOpts = array_filter($sites, fn($k) => (int)$k !== $fromId, ARRAY_FILTER_USE_KEY);
 
 layout_start('Move Crates to Another Site', ['actions' => page_link('inv.crates', [], 'Crate Center', 'btn-outline-secondary', 'boxes')
@@ -79,7 +80,7 @@ layout_start('Move Crates to Another Site', ['actions' => page_link('inv.crates'
       <tr><td><input type="checkbox" class="form-check-input mv-tick" name="ids[]" value="<?= (int)$c['id'] ?>"<?= in_array((int)$c['id'], $picked, true) ? ' checked' : '' ?> data-qty="<?= h((string)$c['qty_left']) ?>"></td>
         <td class="crate-no"><?= h($c['crate_no']) ?></td><td><strong><?= h($c['code']) ?></strong> <span class="small text-muted"><?= h($c['item_name']) ?></span></td>
         <td class="num"><?= (float)$c['pcs'] > 0 ? qty($c['pcs']) : '' ?></td><td class="num"><?= qty($c['qty_left']) ?> <?= h($c['base_unit'] ?: 'kg') ?></td>
-        <td><?= h(fdate($c['production_date'])) ?></td><td><?= h(fdate($c['expiry_date'])) ?></td></tr>
+        <?= Crates::dateCells($c, '', $c['base_unit'] ?: 'kg') ?></tr>
     <?php endforeach; ?>
     <?php if (!$crates): ?><tr><td colspan="7" class="empty-row">No open crate at this site.</td></tr><?php endif; ?>
     </tbody>

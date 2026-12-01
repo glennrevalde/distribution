@@ -180,7 +180,7 @@
       sub.hidden = true;
       if (!(id && dated[id])) { sub.querySelector('.tr-lotbox').innerHTML = ''; if (cell) cell.innerHTML = ''; }
       else if (cell && (hasCrates || (conv && conv.value === 'pack'))) {
-        cell.innerHTML = '<span class="small text-muted">' + (conv && conv.value === 'pack' ? 'The crates take the dates of the group they are filled from' : 'Each crate goes with its own dates') + '</span>';
+        cell.innerHTML = '<span class="small text-muted">' + (conv && conv.value === 'pack' ? 'The crates take the dates of the groups they are filled from' : 'Each crate goes with its own dates') + '</span>';
       }
       if (!hasCrates) { q.readOnly = false; q.removeAttribute('tabindex'); }
       return;
@@ -225,7 +225,7 @@
     btn.title = packing ? 'Put loose stock into ' + many.toLowerCase() + ': pick the date group and type each one\'s dispatch figure' : 'Choose the ' + many.toLowerCase() + ' sent: they keep their numbers and dates';
     const cell = tr.querySelector('.tr-lotsum');
     if (cell && dated[id] && (list.length || packing)) {
-      cell.innerHTML = '<span class="small text-muted">' + (packing ? 'The crates take the dates of the group they are filled from' : 'Each crate goes with its own dates') + '</span>';
+      cell.innerHTML = '<span class="small text-muted">' + (packing ? 'The crates take the dates of the groups they are filled from' : 'Each crate goes with its own dates') + '</span>';
     }
     if (list.length || packing) {
       const sumQ = r4(list.reduce((a, c) => a + num(c.qty), 0));
@@ -240,16 +240,18 @@
     paintQty(tr);
   };
 
-  /** kilos of each group the other lines of the dispatch already pack (the same item, at the same site) */
+  /** the other lines of the dispatch that pack the same item at the same site: the groups each takes from and its crates' kilos
+   *  (v16: a line may take from two groups or more; the window fills them the way the server does, the earliest expiry first) */
   const othersOf = (tr, id) => {
-    const out = {};
+    const out = [];
     const site = siteOf(tr);
     tbody.querySelectorAll('tr.tr-main').forEach((o) => {
       if (o === tr || itemOf(o) !== id || siteOf(o) !== site) return;
       const conv = o.querySelector('.ds-conv');
       if (!conv || conv.value !== 'pack') return;
-      const key = hid(o, 'pack-lot') ? hid(o, 'pack-lot').value : '';
-      out[key] = (out[key] || 0) + parseC(hid(o, 'tr-crates').value).reduce((a, c) => a + num(c.qty), 0);
+      const keys = (hid(o, 'pack-lot') ? hid(o, 'pack-lot').value : '').split(',').filter(Boolean);
+      const qtys = parseC(hid(o, 'tr-crates').value).map((c) => num(c.qty));
+      if (keys.length && qtys.length) out.push({ keys, qtys });
     });
     return out;
   };
@@ -268,7 +270,7 @@
       if (packing) {
         const lotH = hid(tr, 'pack-lot');
         window.CrateWindow.open({ dir: 'pack', title, base, figure: true, container: d.container || 'Crates', container1: d.container1 || 'Crate',
-          sub: (d.label || 'Kilos to Crates') + ' at ' + (d.site || 'the source site') + ': the ' + base + ' leave the loose stock and go in the ' + String(d.container || 'crates').toLowerCase() + ', with the dates of the group.',
+          sub: (d.label || 'Kilos to Crates') + ' at ' + (d.site || 'the source site') + ': the ' + base + ' leave the loose stock and go in the ' + String(d.container || 'crates').toLowerCase() + ', with the dates of the group they come from.',
           groups: d.groups || [], site: d.site, next: d.next || '1', value: h.value, own: h, others: othersOf(tr, id), fixable: d.fixable || 0, why: d.why || '',
           lot: lotH.value, prod: hid(tr, 'pack-prod').value, exp: hid(tr, 'pack-exp').value, defaultCount: 5,
           onSave: (list, tot, extra) => {

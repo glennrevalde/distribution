@@ -199,9 +199,10 @@ handle_post(function () use ($pageKey, $type, $edit, $ownOut, $postedFrom, $site
                 continue;
             }
             // v5: the kilos leave the source in the date group they were taken from (the line's dates), and arrive at the
-            // other site in the crates' dates (the group's, or the dates typed for stock that had none)
-            $fromGroup = Lots::split((string)($pk['key'] ?? '|'));
+            // other site in the crates' dates (the group's, or the dates typed for stock that had none). v16: a crate
+            // filled from two groups leaves each of them (its parts); the line carries the first
             foreach ($pk['rows'] as $c) {
+                $fromGroup = Lots::split((string)($c['parts'][0][3] ?? $c['from'] ?? $pk['key'] ?? '|'));
                 $line = ['id' => $keepLine($oldPack[$iid . '@' . $from . '#' . mb_strtolower((string)$c['no'])] ?? null),
                     'line_kind' => 'item', 'item_id' => $iid, 'qty' => (float)$c['qty'], 'description' => $name, 'site_id' => $from,
                     'uom_id' => $crated[$iid]['unit_id'], 'unit' => $crated[$iid]['code'], 'uom_qty' => 1, 'uom_factor' => round((float)$c['qty'], 6),
@@ -374,6 +375,60 @@ if (is_post()) {
             $packedOn[(int)$c['receive_line_id']][] = $c;
         }
     }
+    // v16: a crate may have been filled from two groups (two expiry dates). The crates that share a group were packed on
+    // one line, from the groups ticked together: they come back on one line with those groups ticked, so the window fills
+    // them again the same way (the earliest expiry first). The kilos of a group without dates go with the dates typed for it.
+    $packFrom = [];     // crate id => [group node, ...]
+    $packNode = [];     // group node => [group key, typed production date, typed expiry date]
+    foreach ($editLines as $l) {
+        foreach ($packedOn[(int)$l['id']] ?? [] as $c) {
+            $iid = (int)$l['item_id'];
+            $base = $iid . '@' . $lineSite($l, $edit) . '@';
+            $lineKey = isset($lotTracked[$iid]) ? Lots::key($l['production_date'] ?: null, $l['expiry_date'] ?: null) : Lots::key(null, null);
+            $nodes = [];
+            foreach (Crates::parts($c) as $pt) {
+                $k = isset($lotTracked[$iid]) ? (string)($pt[3] ?? $lineKey) : Lots::key(null, null);
+                if ($k === '') {
+                    $k = $lineKey;
+                }
+                $undated = $k === Lots::key(null, null);
+                $node = $base . $k . ($undated ? '#' . ($pt[0] ?? '') . '#' . ($pt[1] ?? '') : '');
+                $packNode[$node] = [$k, $undated ? (string)($pt[0] ?? '') : '', $undated ? (string)($pt[1] ?? '') : ''];
+                $nodes[$node] = 1;
+            }
+            $packFrom[(int)$c['id']] = array_keys($nodes);
+        }
+    }
+    $packTop = [];
+    $packRoot = function (string $n) use (&$packTop) {
+        while (($packTop[$n] ?? $n) !== $n) {
+            $n = $packTop[$n];
+        }
+        return $n;
+    };
+    foreach ($packFrom as $nodes) {
+        $r0 = $packRoot($nodes[0]);
+        foreach (array_slice($nodes, 1) as $n) {
+            $r = $packRoot($n);
+            if ($r !== $r0) {
+                $packTop[$r] = $r0;
+            }
+        }
+    }
+    $packSet = [];      // root node => the group keys, the earliest expiry first, and the dates typed for stock without dates
+    foreach ($packNode as $n => $info) {
+        $packSet[$packRoot($n)][] = $info;
+    }
+    foreach ($packSet as &$set) {
+        usort($set, function ($a, $b) {
+            [$pa, $ea] = Lots::split($a[0]);
+            [$pb, $eb] = Lots::split($b[0]);
+            return [$ea === null, (string)$ea, $pa === null, (string)$pa] <=> [$eb === null, (string)$eb, $pb === null, (string)$pb];
+        });
+        $typed = array_values(array_filter($set, fn($x) => $x[0] === Lots::key(null, null)));
+        $set = ['keys' => array_values(array_unique(array_map(fn($x) => $x[0], $set))), 'prod' => $typed[0][1] ?? '', 'exp' => $typed[0][2] ?? ''];
+    }
+    unset($set);
     $crateRow = [];     // group key => index of the form row that holds the crates
     foreach ($editLines as $l) {
         $iid = (int)$l['item_id'];
@@ -391,20 +446,22 @@ if (is_post()) {
             continue;
         }
         if (isset($packedOn[(int)$l['id']])) {
-            // crates filled from loose stock: one form line per item, site and the group the kilos came from
-            $groupKey = isset($lotTracked[$iid]) ? Lots::key($l['production_date'] ?: null, $l['expiry_date'] ?: null) : Lots::key(null, null);
-            $undated = $groupKey === Lots::key(null, null);
-            $first = $packedOn[(int)$l['id']][0];
-            $pp = $undated ? (string)($first['production_date'] ?? '') : '';
-            $pe = $undated ? (string)($first['expiry_date'] ?? '') : '';
-            $gk = 'pack@' . $iid . '@' . $ls . '#' . $groupKey . '#' . $pp . '#' . $pe;
-            if (!isset($crateRow[$gk])) {
-                $crateRow[$gk] = count($rows);
-                $rows[] = ['item_id' => $iid, 'site_id' => $ls, 'qty' => '', 'convert' => 'pack', 'crates' => [], 'pack_lot' => $groupKey, 'pack_prod' => $pp, 'pack_exp' => $pe,
-                    'pack_label' => $undated ? 'No production or expiry date' : Lots::label($l['production_date'] ?: null, $l['expiry_date'] ?: null)];
-            }
+            // crates filled from loose stock: one form line per item, site and the groups the kilos came from (v16: the
+            // groups ticked together, when a crate took kilos of two of them)
             foreach ($packedOn[(int)$l['id']] as $c) {
-                $rows[$crateRow[$gk]]['crates'][] = ['no' => (string)$c['crate_no'], 'pcs' => (float)$c['pcs'], 'qty' => round((float)$c['qty_in'], 4)];
+                $root = $packRoot($packFrom[(int)$c['id']][0]);
+                $set = $packSet[$root];
+                $gk = 'pack@' . $root;
+                if (!isset($crateRow[$gk])) {
+                    $crateRow[$gk] = count($rows);
+                    $labels = array_map(function ($k) {
+                        [$kp, $ke] = Lots::split($k);
+                        return $kp || $ke ? Lots::label($kp, $ke) : 'No production or expiry date';
+                    }, $set['keys']);
+                    $rows[] = ['item_id' => $iid, 'site_id' => $ls, 'qty' => '', 'convert' => 'pack', 'crates' => [], 'pack_lot' => implode(',', $set['keys']),
+                        'pack_prod' => $set['prod'], 'pack_exp' => $set['exp'], 'pack_label' => implode(' and ', $labels)];
+                }
+                $rows[$crateRow[$gk]]['crates'][] = ['no' => (string)$c['crate_no'], 'pcs' => (float)$c['pcs'], 'qty' => round((float)$c['qty_in'], 4), '_id' => (int)$c['id']];
             }
             continue;
         }
@@ -433,6 +490,14 @@ if (is_post()) {
     // the crates as the window keeps them (JSON on the line)
     foreach ($rows as &$er) {
         if (isset($er['crates']) && is_array($er['crates'])) {
+            if (($er['convert'] ?? '') === 'pack') {
+                // v16: the crates in the order they were filled, so the groups fill them again the same way
+                usort($er['crates'], fn($a, $b) => ($a['_id'] ?? 0) <=> ($b['_id'] ?? 0));
+                $er['crates'] = array_map(function ($c) {
+                    unset($c['_id']);
+                    return $c;
+                }, $er['crates']);
+            }
             $er['crates'] = $er['crates'] ? json_encode($er['crates']) : '';
         }
     }
@@ -629,7 +694,7 @@ if ($fromReq && !is_post()) {
   <p class="mb-1"><i class="bi bi-diagram-3"></i> <strong>From many sites</strong>: tick each site in <strong>From sites</strong>, then choose the site on each line, or press <strong>Add</strong> beside a row of <strong>Stock at the sites</strong>. Everything goes to the one To site.</p>
   <?php if ($crateOn): ?>
   <p class="mb-1"><i class="bi bi-boxes"></i> <strong>Crates on hand</strong> go whole: press <strong>Crates</strong> and tick them, or type the figure the scale shows in <strong>Find figure</strong> (1330 for 13.30 kg) and press Enter to take the crate with that weight.</p>
-  <p class="mb-0"><i class="bi bi-box-arrow-in-down"></i> <strong>Loose stock into crates</strong>: choose <strong>Kilos to Crates</strong> under Conversion (the crate window opens; <strong>Fill crates</strong> opens it again), pick the production / expiry group and type each crate's dispatch figure. The crates are numbered on from the last one and take the group's dates.</p>
+  <p class="mb-0"><i class="bi bi-box-arrow-in-down"></i> <strong>Loose stock into crates</strong>: choose <strong>Kilos to Crates</strong> under Conversion (the crate window opens; <strong>Fill crates</strong> opens it again), tick the production / expiry group and type each crate's dispatch figure. The crates are numbered on from the last one and take the group's dates. Tick two groups to fill crates from both: the crate in which the earlier expiry runs out holds both dates.</p>
   <?php endif; ?>
 </div>
 </form>

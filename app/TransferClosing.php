@@ -46,6 +46,13 @@ final class TransferClosing
     }
 
     /** The closing a transaction belongs to ("TC-00003"), or null. Not while that closing itself is being voided. */
+    /** v16: the expiry dates of a crate filled from two groups (what is left in it, or all of them), null for a crate with one */
+    private static function crateExps(array $c, bool $left): ?array
+    {
+        $parts = $left ? Crates::partsLeft($c) : Crates::parts($c);
+        return count($parts) > 1 ? array_map(fn($p) => $p[1] ?: null, $parts) : null;
+    }
+
     public static function ownerOf(int $txnId): ?string
     {
         if (!$txnId || !self::ready()) {
@@ -115,6 +122,7 @@ final class TransferClosing
                     $rows[] = [
                         'item_id' => $iid, 'code' => $it['code'], 'name' => $it['name'], 'base' => $base, 'crate_id' => (int)$c['id'], 'crate_no' => (string)$c['crate_no'],
                         'pcs' => (float)$c['pcs'], 'prod' => $c['production_date'], 'exp' => $c['expiry_date'], 'balance' => round((float)$c['qty_left'], 4), 'units' => [],
+                        'exps' => self::crateExps($c, true),
                     ];
                     $inCrates += (float)$c['qty_left'];
                 }
@@ -167,9 +175,10 @@ final class TransferClosing
             $row = ['item_id' => $iid, 'code' => (string)$l['code'], 'name' => (string)$l['name'], 'base' => $base, 'crate_id' => $cid, 'crate_no' => (string)($l['crate_no'] ?? ''),
                 'pcs' => 0.0, 'prod' => null, 'exp' => null, 'balance' => $took, 'units' => [], 'closed' => $closed];
             if ($cid) {
-                $cr = DB::row('SELECT crate_no, pcs, production_date, expiry_date FROM crates WHERE id = :c', ['c' => $cid]);
+                $cr = DB::row('SELECT id, crate_no, pcs, production_date, expiry_date, qty_in, qty_left FROM crates WHERE id = :c', ['c' => $cid]);
                 if ($cr) {
-                    $row = array_merge($row, ['crate_no' => (string)$cr['crate_no'], 'pcs' => (float)$cr['pcs'], 'prod' => $cr['production_date'], 'exp' => $cr['expiry_date']]);
+                    $row = array_merge($row, ['crate_no' => (string)$cr['crate_no'], 'pcs' => (float)$cr['pcs'], 'prod' => $cr['production_date'], 'exp' => $cr['expiry_date'],
+                        'exps' => self::crateExps($cr, false)]);
                 }
             } else {
                 $units ??= Uom::unitsByItem(array_values(array_unique(array_map(fn($x) => (int)$x['item_id'], self::lines($closingId)))));

@@ -28,6 +28,25 @@ if (g('a') === 'view') {
                         LEFT JOIN sites s1 ON s1.id = m.site_id LEFT JOIN sites s2 ON s2.id = m.site2_id LEFT JOIN users u ON u.id = m.created_by
                        WHERE m.crate_id = :c ORDER BY m.move_date, m.id', ['c' => $c['id']]);
     $days = $c['expiry_date'] ? (int)floor((strtotime($c['expiry_date']) - strtotime(today())) / 86400) : null;
+    // v16: a crate filled from two groups holds kilos of two dates; each date with what was put in and what is left of it
+    $parts = Crates::parts($c);
+    $mixed = count($parts) > 1;
+    $partLeft = [];
+    if ($mixed) {
+        $taken = round((float)$c['qty_in'] - (float)$c['qty_left'], 4);
+        foreach ($parts as $i => $pt) {
+            $partLeft[$i] = round(max(0.0, min((float)$pt[2], (float)$pt[2] - max(0.0, $taken))), 4);
+            $taken = round($taken - (float)$pt[2], 4);
+        }
+    }
+    $daysText = function (?string $exp): string {
+        if (!$exp) {
+            return '';
+        }
+        $d = (int)floor((strtotime($exp) - strtotime(today())) / 86400);
+        return '<span class="small ' . ($d < 0 ? 'text-danger' : ($d <= 3 ? 'text-warning-emphasis' : 'text-muted')) . '">'
+            . ($d < 0 ? 'expired ' . abs($d) . ' day' . (abs($d) === 1 ? '' : 's') . ' ago' : ($d === 0 ? 'expires today' : $d . ' day' . ($d === 1 ? '' : 's') . ' left')) . '</span>';
+    };
     $usedPct = (float)$c['qty_in'] > 0 ? max(0, min(100, round((1 - (float)$c['qty_left'] / (float)$c['qty_in']) * 100))) : 0;
     $word = Crates::word((int)$c['item_id']);   // v14: Crate or Sack
     layout_start($word . ' ' . $c['crate_no'], ['actions' => btn_link(url($pageKey, ['item_id' => $c['item_id'], 'site_id' => $c['site_id']]), 'Crate Center', 'btn-outline-secondary', 'boxes')]);
@@ -44,14 +63,35 @@ if (g('a') === 'view') {
         <div><dt>Left in the <?= h(strtolower($word)) ?></dt><dd class="fig"><?= Crates::fig($c['qty_left'], $base) ?> <?= h($base) ?></dd></div>
         <div><dt><?= $packed ? 'Filled with' : 'Received with' ?></dt><dd class="fig"><?= Crates::fig($c['qty_in'], $base) ?> <?= h($base) ?><?= (float)$c['pcs'] > 0 ? ', ' . qty($c['pcs']) . ' heads' : '' ?></dd></div>
         <div><dt>Site</dt><dd><?= h($c['site_name']) ?></dd></div>
+        <?php if ($mixed): ?>
+        <div><dt>Production dates</dt><dd class="crate-dates"><?php foreach ($parts as $pt): ?><span><?= h(fdate($pt[0])) ?: '<span class="text-muted">none</span>' ?></span><?php endforeach; ?></dd></div>
+        <div><dt>Expiry dates</dt><dd class="crate-dates"><?php foreach ($parts as $i => $pt): ?><span<?= $partLeft[$i] <= Crates::EPS ? ' class="is-out"' : '' ?>><?= $pt[1] ? h(fdate($pt[1])) . ' ' . ($partLeft[$i] > Crates::EPS ? $daysText($pt[1]) : '<span class="small text-muted">taken out</span>') : '<span class="text-muted">none</span>' ?></span><?php endforeach; ?></dd></div>
+        <?php else: ?>
         <div><dt>Production date</dt><dd><?= h(fdate($c['production_date'])) ?: '<span class="text-muted">none</span>' ?></dd></div>
-        <div><dt>Expiry date</dt><dd><?= $c['expiry_date'] ? h(fdate($c['expiry_date'])) . ' <span class="small ' . ($days < 0 ? 'text-danger' : ($days <= 3 ? 'text-warning-emphasis' : 'text-muted')) . '">' . ($days < 0 ? 'expired ' . abs($days) . ' day' . (abs($days) === 1 ? '' : 's') . ' ago' : ($days === 0 ? 'expires today' : $days . ' day' . ($days === 1 ? '' : 's') . ' left')) . '</span>' : '<span class="text-muted">none</span>' ?></dd></div>
+        <div><dt>Expiry date</dt><dd><?= $c['expiry_date'] ? h(fdate($c['expiry_date'])) . ' ' . $daysText($c['expiry_date']) : '<span class="text-muted">none</span>' ?></dd></div>
+        <?php endif; ?>
         <div><dt><?= $packed ? 'Filled from loose stock' : 'Received' ?></dt><dd><?= h(fdate($c['received_date'])) ?><?= $c['receive_txn_id'] ? ' on ' . Txn::link((int)$c['receive_txn_id']) : ($packed ? ' on Convert Kilos to Crates' : '') ?></dd></div>
         <div><dt>Supplier</dt><dd><?= h((string)$c['vendor_name']) ?: '<span class="text-muted">none</span>' ?></dd></div>
         <?php if (Access::viewCosts()): ?><div><dt>Cost per <?= h($base) ?></dt><dd class="fig"><?= money($c['unit_cost']) ?></dd></div><?php endif; ?>
         <?php if ($c['status'] === 'converted'): ?><div><dt>Converted</dt><dd><?= h(fdatetime($c['converted_at'])) ?> by <?= h((string)$c['converted_name']) ?><?= $c['convert_note'] ? '<div class="small text-muted">' . h($c['convert_note']) . '</div>' : '' ?></dd></div><?php endif; ?>
       </dl>
     </div>
+    <?php if ($mixed): ?>
+    <div class="card mb-3 crate-parts-card"><div class="card-header">Two dates in this <?= h(strtolower($word)) ?></div>
+      <div class="card-body small text-muted crate-parts-lead">Filled from two production / expiry groups. The earliest expiry goes out first: the <?= h($base) ?> taken out come off it until it is used up, then off the next.</div>
+      <div class="table-responsive"><table class="table table-sm mb-0 crate-parts-table">
+      <thead><tr><th>Production</th><th>Expiry</th><th class="num">Put in</th><th class="num">Left</th></tr></thead>
+      <tbody>
+      <?php foreach ($parts as $i => $pt): ?>
+        <tr class="<?= $partLeft[$i] <= Crates::EPS ? 'is-out' : '' ?>">
+          <td data-label="Production"><?= h(fdate($pt[0])) ?: '<span class="text-muted">none</span>' ?></td>
+          <td data-label="Expiry"><?= h(fdate($pt[1])) ?: '<span class="text-muted">none</span>' ?></td>
+          <td class="num" data-label="Put in"><?= Crates::fig($pt[2], $base) ?> <span class="qty-unit"><?= h($base) ?></span></td>
+          <td class="num" data-label="Left"><?= Crates::fig($partLeft[$i], $base) ?> <span class="qty-unit"><?= h($base) ?></span></td>
+        </tr>
+      <?php endforeach; ?>
+      </tbody></table></div></div>
+    <?php endif; ?>
     <div class="card"><div class="card-header">History of the <?= h(strtolower($word)) ?></div><div class="table-responsive"><table class="table table-sm mb-0">
       <thead><tr><th>Date</th><th>What happened</th><th>Document</th><th>Customer / site</th><th class="num"><?= h($base) ?></th><th class="num">Left after</th><th>By</th></tr></thead>
       <tbody>
@@ -113,6 +153,7 @@ $crates = DB::all(
       ORDER BY i.code, s.name, (c.expiry_date IS NULL), c.expiry_date, c.received_date, c.id LIMIT 2000',
     $params + $sp
 );
+Crates::primeParts(array_column($crates, 'id'));   // v16: the crates with two dates
 // the totals by item and site
 $byItem = [];
 foreach ($crates as $c) {
@@ -210,8 +251,7 @@ layout_start('Crate Center', ['actions' => page_link('inv.crate_convert', [], 'C
         <td class="num"><?= (float)$c['pcs'] > 0 ? qty($c['pcs']) : '' ?></td>
         <td class="num"><?= Crates::fig($c['qty_in'], $c['base_unit']) ?></td>
         <td class="num"><span class="left-bar" style="--pct:<?= $pct ?>%"><?= Crates::fig($c['qty_left'], $c['base_unit']) ?></span></td>
-        <td><?= h(fdate($c['production_date'])) ?></td>
-        <td class="<?= $days !== null && $c['status'] === 'open' ? ($days < 0 ? 'exp-past' : ($days <= 3 ? 'exp-near' : '')) : '' ?>"><?= h(fdate($c['expiry_date'])) ?></td>
+        <?= Crates::dateCells($c, $days !== null && $c['status'] === 'open' ? ($days < 0 ? 'exp-past' : ($days <= 3 ? 'exp-near' : '')) : '', $c['base_unit'] ?: 'kg') ?>
         <td><?= h(fdate($c['received_date'])) ?></td>
         <td class="small"><?= h((string)$c['vendor_name']) ?></td>
         <td><span class="state-text state-<?= h($c['status']) ?>"><?= h(Crates::statusText($c['status'])) ?></span></td>

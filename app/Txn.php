@@ -270,6 +270,7 @@ final class Txn
             $n = 0;
             $crateMap = [];     // distribution: line id => the crates of the line (Crates::afterSave)
             $shareMap = [];     // v5: line id => the date groups of the line's crates (null: no crates), for the posting
+            Crates::sharing((int)$id);   // v16: the date groups a line takes from a crate follow what was taken from it before
             foreach ($lines as $l) {
                 $lineId = isset($l['id']) ? (int)$l['id'] : 0;
                 $hasCrates = array_key_exists('_crates', $l);
@@ -294,6 +295,7 @@ final class Txn
                     $shareMap[(int)end($keep)] = null;
                 }
             }
+            Crates::sharing(null);
             foreach (array_diff($existing, $keep) as $gone) {
                 $used = (float)DB::value('SELECT COALESCE(SUM(qty),0) FROM transaction_lines WHERE source_line_id = :l', ['l' => $gone]);
                 if (abs($used) > 0) {

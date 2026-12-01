@@ -7,6 +7,14 @@ $pageKey = 'inv.center';
 $viewCosts = Access::viewCosts();
 $q = g('q');
 $siteId = gint('site_id');
+// v16: "Do not show items with zero balance": as ticked on the form, else as last chosen on this browser (a cookie)
+if (isset($_GET['nz'])) {
+    $hideZero = g('nz') === '1';
+    setcookie('gsd_inv_nz', $hideZero ? '1' : '0', ['expires' => time() + 31536000, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
+        'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off']);
+} else {
+    $hideZero = ($_COOKIE['gsd_inv_nz'] ?? '0') === '1';
+}
 $params = [];
 $sql = "SELECT i.*, COALESCE(SUM(s.qty_on_hand),0) AS on_hand FROM items i
           LEFT JOIN item_site_stock s ON s.item_id = i.id" . ($siteId ? ' AND s.site_id = :s' : '') . "
@@ -20,6 +28,13 @@ if ($q !== '') {
     $params['b'] = $q;
 }
 $items = DB::all($sql . ' GROUP BY i.id ORDER BY i.code', $params);
+// the balance is the site's when a site is chosen, else all sites'; an item below zero still shows (it needs a look)
+$zeroHidden = 0;
+if ($hideZero) {
+    $before = count($items);
+    $items = array_values(array_filter($items, fn($r) => abs((float)$r['on_hand']) >= 0.00005));
+    $zeroHidden = $before - count($items);
+}
 $selId = gint('id') ?? ($items[0]['id'] ?? null);
 $sel = $selId ? DB::row('SELECT i.*, v.name AS vendor FROM items i LEFT JOIN vendors v ON v.id = i.preferred_vendor_id WHERE i.id = :id', ['id' => $selId]) : null;
 $siteName = $siteId ? (string)DB::value('SELECT name FROM sites WHERE id = :id', ['id' => $siteId]) : '';
@@ -41,12 +56,18 @@ layout_start('Inventory Center', ['actions' => $newMenu]);
 <div class="row g-3">
   <div class="col-lg-5">
     <div class="card">
-      <div class="card-body pb-2"><form class="d-flex gap-1 align-items-center" method="get"><input type="hidden" name="p" value="<?= h($pageKey) ?>"><?php if (gint('id')): ?><input type="hidden" name="id" value="<?= (int)gint('id') ?>"><?php endif; ?>
+      <div class="card-body pb-2"><form class="d-flex gap-1 align-items-center" method="get" id="icFilter"><input type="hidden" name="p" value="<?= h($pageKey) ?>"><?php if (gint('id')): ?><input type="hidden" name="id" value="<?= (int)gint('id') ?>"><?php endif; ?>
         <div class="live-search flex-grow-1"><i class="bi bi-search"></i>
           <input class="form-control form-control-sm" name="q" value="<?= h($q) ?>" placeholder="Type to find an item, or scan a barcode" autocomplete="off"
                  data-live-filter="#itemList tbody tr" data-live-count="#itemCount" data-live-empty="#itemNone" aria-label="Find an item"></div>
-        <select class="form-select form-select-sm" name="site_id" data-autosubmit style="max-width:160px" aria-label="Site"><?= options(Lookup::sites(), $siteId, 'All sites') ?></select></form>
-        <div class="d-flex justify-content-between mt-1"><span class="live-count"><span id="itemCount"><?= count($items) ?></span> item(s)<?= $siteId ? ', ' . h($siteName) : '' ?></span><span class="live-count d-none d-xl-inline">Type any part of the code or name; Enter opens the first match</span></div></div>
+        <select class="form-select form-select-sm" name="site_id" data-autosubmit style="max-width:160px" aria-label="Site"><?= options(Lookup::sites(), $siteId, 'All sites') ?></select>
+        <input type="hidden" name="nz" value="0"></form>
+        <div class="ic-tools">
+          <label class="ic-nz" title="<?= $siteId ? 'Hides the items with nothing on hand at ' . h($siteName) : 'Hides the items with nothing on hand at any site' ?> (an item below zero still shows)">
+            <input class="form-check-input" type="checkbox" name="nz" value="1" form="icFilter"<?= $hideZero ? ' checked' : '' ?> data-autosubmit> Do not show items with zero balance</label>
+          <span class="live-count"><span id="itemCount"><?= count($items) ?></span> item(s)<?= $siteId ? ', ' . h($siteName) : '' ?><?= $zeroHidden ? '; ' . $zeroHidden . ' with zero balance not shown' : '' ?></span>
+        </div>
+        <span class="live-count d-none d-xl-block mt-1">Type any part of the code or name; Enter opens the first match</span></div>
       <div class="table-responsive" style="max-height:72vh"><table class="table table-sm table-tight table-hover mb-0" id="itemList">
         <thead><tr><th>Item</th><th class="num">On hand</th><th class="num">On SO</th><th class="num">Avail.</th><th class="num">On PO</th><th class="num">Reorder</th></tr></thead>
         <tbody>
@@ -62,7 +83,8 @@ layout_start('Inventory Center', ['actions' => $newMenu]);
             <td class="num"><?= $low ? '<span class="inv-low" title="At or below the reorder point">' . qty($r['reorder_point']) . '</span>' : qty($r['reorder_point']) ?></td></tr>
         <?php endforeach; ?>
         </tbody>
-      </table><div class="p-3 small text-muted" id="itemNone">No item matches. Press Enter to search the server, or scan again.</div></div>
+      </table><div class="p-3 small text-muted" id="itemNone">No item matches. Press Enter to search the server, or scan again.</div>
+      <?php if (!$items && $zeroHidden): ?><div class="p-3 small text-muted">Every item<?= $q !== '' ? ' that matches' : '' ?> has a zero balance<?= $siteId ? ' at ' . h($siteName) : '' ?>. Untick <strong>Do not show items with zero balance</strong> to see them.</div><?php endif; ?></div>
     </div>
   </div>
   <div class="col-lg-7">
