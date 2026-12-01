@@ -137,7 +137,22 @@ The system serves any number of companies. Each has its **own database**, so no 
 
 The User's Manual (Help button on every page) has a chapter on all of this: **8. Distribution and Crates**.
 
-### Updating from the previous version (v14)
+### Updating from the previous version (v15)
+
+No database update: copy the new program files over the old ones (back up first). Nothing changes in the tables (MySQL 5.5 as before).
+
+What is new:
+
+- **Edit an Inventory Dispatch**, including one that sent crates whole or filled crates from loose stock (Kilos to Crates). The view of every dispatch that is not void has **Edit**. The form opens as the dispatch was saved: the crates sent whole are back on their lines and ticked in the crate window, the filled crates are on their Kilos to Crates line with their numbers, heads and weights, and On hand at source, Stock at the sites and the crate window count back what the dispatch took. Save changes sends the stock again and keeps the number:
+  - a crate kept as it was stays where it is and keeps its line, even when the van or outlet has sold from it since (that sale is not touched);
+  - a crate taken off goes back to the site it left; a filled crate taken off or typed with another weight becomes loose stock again (and is filled again with its number); a crate added is sent;
+  - a crate sold from or moved again since cannot be taken off, filled again or sent to another site: the message names the crate and the document that used it.
+- **Edit an Inventory Transfer Closing**: **Edit** on a posted closing opens the closing form with the lines it closed ticked, each with the balance it closed and what was typed on it (the other lines are what the site holds now). From stays; To, the date, the person, the accounts, the names, the remarks and the lines can change. Save changes keeps the closing's number and records its transfer, shrinkage adjustment and shortage charge again with the same numbers; a document no longer needed is voided, one newly needed is made. A shortage keeps the unit cost it was charged at; a shortage charge with a payment applied keeps its amount and its person. Lines left as they were keep what happened to their crates since.
+- Both edits ask for a **Reason for the change**, kept in the audit trail with what changed.
+- Dispatch Inventory: the total line counts crates and sacks by their own words (*2 crates, 1 sack*); the crate window shows the weights of saved crates as the scale reads them (12.50).
+- The User's Manual: *Editing a dispatch* and *Editing a closing* in chapter 8.
+
+### Updating from v14
 
 One small database update, `database/migrations/2027_06_28_kilos_and_sacks.sql`, adds the ready-made U/M set **Kilos and sacks** (kg, and `SCK`, *Sack (weight varies)*) when the company has no set of that name yet, and a marker setting so it is added once. No table or column is added and no existing record changes. It is written for MySQL 5.5 and can be run twice safely. The v12 update `2027_06_14_dispatch_requests.sql` must be in already; **Database updates** runs them in order.
 

@@ -1832,6 +1832,12 @@ tr.ds-just-added > td { animation: ds-added 1.4s var(--ease); }
 .ds-fromreq-short { margin: .6rem 0 0 2.1rem; padding-left: 1rem; font-size: .84rem; color: var(--warn); }
 .ds-fromreq-none { margin: .6rem 0 0 2.1rem; font-size: .86rem; font-weight: 600; color: var(--warn); }
 @media (max-width: 575.98px) { .ds-fromreq-short, .ds-fromreq-none { margin-left: 0; } }
+/* v15: the note above a dispatch (or a closing) being edited */
+.ds-editnote { display: flex; gap: .75rem; align-items: flex-start; margin-bottom: 1rem; padding: .8rem 1rem; border: 1px solid #b8d3e6; border-radius: var(--radius);
+  background: var(--cold-tint); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), 0 1px 2px rgba(16, 42, 59, .06); }
+.ds-editnote > .bi { font-size: 1.25rem; color: var(--cold); line-height: 1; margin-top: .15rem; }
+.ds-editnote p { margin: 0; font-size: .86rem; color: var(--ink-2); }
+.ds-editnote strong { color: var(--ink); }
 
 /* ==================================================================== v12: DSP Sales & Collection Report
    The DSP's day on one sheet, set out like the paper form: the company, the title and the date, the paid and the

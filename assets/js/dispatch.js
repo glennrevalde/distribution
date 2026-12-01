@@ -108,7 +108,7 @@
   /** the total of each unit, and (v8) what each site gives when the stock comes from more than one */
   const total = () => {
     const sums = {}, bySite = {}, order = [];
-    let crateN = 0;
+    const crateN = {};   // v15: containers by what they are called ("crates", "sacks")
     tbody.querySelectorAll('tr.tr-main').forEach((tr) => {
       const id = itemOf(tr);
       const q = num(tr.querySelector('.tr-qty').value);
@@ -116,13 +116,18 @@
       const u = (units[id] && units[id].base) || 'unit';
       const s = siteOf(tr);
       sums[u] = (sums[u] || 0) + q;
-      if (!bySite[s]) { bySite[s] = { u: {}, n: 0 }; order.push(s); }
+      if (!bySite[s]) { bySite[s] = { u: {}, n: {} }; order.push(s); }
       bySite[s].u[u] = (bySite[s].u[u] || 0) + q;
       const h = hid(tr, 'tr-crates');
       const n = h ? parseC(h.value).length : 0;
-      crateN += n; bySite[s].n += n;
+      if (n) {
+        const info = units[id] || {}, w = (info.one || 'Crate').toLowerCase(), ws = (info.many || 'Crates').toLowerCase();
+        const k = w + '|' + ws;
+        crateN[k] = (crateN[k] || 0) + n; bySite[s].n[k] = (bySite[s].n[k] || 0) + n;
+      }
     });
-    const text = (u, n) => { const parts = Object.keys(u).map((k) => T.fig(u[k], k) + ' ' + k); return parts.join(', ') + (n ? ' (' + n + (n === 1 ? ' crate)' : ' crates)') : ''); };
+    const boxes = (n) => Object.keys(n).map((k) => { const p = k.split('|'); return n[k] + ' ' + (n[k] === 1 ? p[0] : p[1]); }).join(', ');
+    const text = (u, n) => { const parts = Object.keys(u).map((k) => T.fig(u[k], k) + ' ' + k); const b = boxes(n); return parts.join(', ') + (b ? ' (' + b + ')' : ''); };
     const el = document.querySelector('[data-ds-total]');
     if (el) el.textContent = Object.keys(sums).length ? text(sums, crateN) : '0';
     const per = document.querySelector('[data-ds-total-sites]');
@@ -419,7 +424,7 @@
     if (!ids.length) { stock.rows = []; paintStock(); return; }
     const mine = ++stock.seq;
     body.classList.add('is-loading');
-    fetch(cfg.siteStock + '&sites=' + ids.join(',') + '&q=' + encodeURIComponent(filter ? filter.value.trim() : ''), { credentials: 'same-origin', headers: { 'X-Background': '1' } })
+    fetch(cfg.siteStock + '&sites=' + ids.join(',') + '&q=' + encodeURIComponent(filter ? filter.value.trim() : '') + (cfg.txn ? '&txn=' + cfg.txn : ''), { credentials: 'same-origin', headers: { 'X-Background': '1' } })
       .then((r) => r.json()).then((d) => {
         if (mine !== stock.seq) return;
         stock.rows = d.rows || []; stock.more = !!d.more; stock.lots = d.lots !== false;

@@ -193,9 +193,19 @@ final class Crates
             ['i' => $itemId, 's' => $siteId] + ($txnId ? ['t1' => $txnId] : [])
         );
         $back = $txnId ? self::takenBy($txnId) : [];
+        // v15: the crates the document itself sent away from this site (a dispatch being edited) are still its to send
+        if ($txnId) {
+            $have = array_flip(array_map(fn($r) => (int)$r['id'], $rows));
+            $moved = array_values(array_filter(self::movedBy($txnId, $siteId, $itemId), fn($r) => !isset($have[(int)$r['id']])));
+            if ($moved) {
+                $rows = array_merge($rows, $moved);
+                usort($rows, fn($a, $b) => [$a['expiry_date'] === null || $a['expiry_date'] === '', (string)$a['expiry_date'], (string)$a['received_date'], (int)$a['id']]
+                    <=> [$b['expiry_date'] === null || $b['expiry_date'] === '', (string)$b['expiry_date'], (string)$b['received_date'], (int)$b['id']]);
+            }
+        }
         $out = [];
         foreach ($rows as $r) {
-            if ($r['status'] === 'converted') {
+            if ($r['status'] === 'converted' && empty($r['moved_by_txn'])) {
                 continue;
             }
             $left = round((float)$r['qty_left'] + ($back[(int)$r['id']] ?? 0.0), 4);
@@ -206,6 +216,29 @@ final class Crates
             $out[] = $r;
         }
         return $out;
+    }
+
+    /**
+     * v15: the crates a document moved away from a site, as they were when they left: qty_left is what each held then
+     * (what was sold from it at the other site since is added back) and site_id is the site they left. Crates the
+     * document filled itself from loose stock are not among them (they did not exist before it).
+     */
+    public static function movedBy(int $txnId, int $siteId, ?int $itemId = null): array
+    {
+        $rows = DB::all("SELECT c.*, v.name AS vendor_name, m.id AS move_id, m.line_id AS move_line_id, m.site2_id AS moved_to
+                           FROM crate_movements m JOIN crates c ON c.id = m.crate_id LEFT JOIN vendors v ON v.id = c.vendor_id
+                          WHERE m.txn_id = :t AND m.kind = 'transfer' AND m.site_id = :s AND (c.receive_txn_id IS NULL OR c.receive_txn_id <> :t2)"
+            . ($itemId ? ' AND c.item_id = :i' : '') . ' ORDER BY m.id',
+            ['t' => $txnId, 's' => $siteId, 't2' => $txnId] + ($itemId ? ['i' => $itemId] : []));
+        foreach ($rows as &$r) {
+            $since = (float)DB::value('SELECT COALESCE(SUM(qty),0) FROM crate_movements WHERE crate_id = :c AND id > :m AND kind IN (' . self::sqlKinds(self::TAKE_KINDS) . ')',
+                ['c' => $r['id'], 'm' => $r['move_id']]);
+            $r['qty_left'] = round((float)$r['qty_left'] + $since, 4);
+            $r['site_id'] = $siteId;
+            $r['moved_by_txn'] = 1;
+        }
+        unset($r);
+        return $rows;
     }
 
     /** crate id => base units the transaction took out of it */
@@ -243,7 +276,9 @@ final class Crates
         $ownCrates = (float)DB::value('SELECT COALESCE(SUM(m.qty),0) FROM crate_movements m JOIN crates c ON c.id = m.crate_id
                                         WHERE m.txn_id = :t AND m.kind IN (' . self::sqlKinds(self::TAKE_KINDS) . ') AND c.item_id = :i AND c.site_id = :s',
             ['t' => $txnId, 'i' => $itemId, 's' => $siteId]);
-        return round(Stock::bookQty($itemId, $siteId) + $own - (self::inCrates($itemId, $siteId) + $ownCrates), 4);
+        // v15: the crates it sent away whole come back as crates, not as loose stock
+        $moved = array_sum(array_map(fn($r) => (float)$r['qty_left'], self::movedBy($txnId, $siteId, $itemId)));
+        return round(Stock::bookQty($itemId, $siteId) + $own - (self::inCrates($itemId, $siteId) + $ownCrates + $moved), 4);
     }
 
     /** v3: the open crates of each crate item, by site: item id => [site id => number of open crates] */
@@ -467,11 +502,8 @@ final class Crates
                 && !($txnId && DB::value('SELECT 1 FROM crate_movements m JOIN crates c ON c.id = m.crate_id WHERE m.txn_id = :t AND c.item_id = :i LIMIT 1', ['t' => $txnId, 'i' => $iid]))) {
                 continue;   // nothing of it is in crates here: kilos are sold as they always were
             }
-            // what this document already took counts back in (it is being edited)
-            $own = $txnId ? -(float)DB::value('SELECT COALESCE(SUM(qty),0) FROM inventory_movements WHERE txn_id = :t AND item_id = :i AND site_id = :s', ['t' => $txnId, 'i' => $iid, 's' => $sid]) : 0.0;
-            $ownCrates = $txnId ? (float)DB::value("SELECT COALESCE(SUM(m.qty),0) FROM crate_movements m JOIN crates c ON c.id = m.crate_id
-                                                     WHERE m.txn_id = :t AND m.kind IN (" . self::sqlKinds(self::TAKE_KINDS) . ") AND c.item_id = :i AND c.site_id = :s", ['t' => $txnId, 'i' => $iid, 's' => $sid]) : 0.0;
-            $loose = round(Stock::bookQty($iid, $sid) + $own - (self::inCrates($iid, $sid) + $ownCrates), 4);
+            // what this document already took counts back in (it is being edited; v15: crates it sent away whole stay crates)
+            $loose = self::looseFor($iid, $sid, $txnId);
             if ($q > max(0.0, $loose) + self::EPS) {
                 $it = DB::row('SELECT code, name FROM items WHERE id = :i', ['i' => $iid]);
                 $site = (string)DB::value('SELECT name FROM sites WHERE id = :s', ['s' => $sid]);
@@ -540,6 +572,12 @@ final class Crates
 
         // a pending invoice or a suspended POS sale keeps its crates aside for itself until it is completed or cancelled
         $voided = (int)$t['is_voided'] === 1;
+        $to = (int)($t['site2_id'] ?? 0);
+        // v15: first every line lets go of the crates it no longer has, then every line takes its crates. A crate kept on
+        // its line just as it was (the same crate, the same weight, the same sites) keeps its movement: a document is
+        // edited without undoing what happened to its crates since (a crate sent to a van and sold there stays sold).
+        $kept = [];         // line id => [row index => true] rows already in place
+        $keptCount = [];    // line id => crates kept
         foreach ($map as $lineId => $data) {
             $line = $lines[(int)$lineId] ?? null;
             if (!$line) {
@@ -547,16 +585,88 @@ final class Crates
             }
             $site = (int)($line['site_id'] ?: $t['site_id']);
             $dir = $data['dir'] ?? null;
+            $rows = array_values((array)($data['rows'] ?? []));
+            $kept[(int)$lineId] = [];
+            $keptCount[(int)$lineId] = 0;
+            $claim = function (callable $match) use (&$kept, $lineId, $rows): ?int {
+                foreach ($rows as $i => $r) {
+                    if (empty($kept[(int)$lineId][$i]) && $match($r)) {
+                        $kept[(int)$lineId][$i] = true;
+                        return $i;
+                    }
+                }
+                return null;
+            };
             // the line's previous crates
-            foreach (DB::all('SELECT id, crate_id, line_id FROM crate_movements WHERE txn_id = :t AND line_id = :l AND kind IN (' . self::sqlKinds(self::CHOSEN_KINDS) . ')', ['t' => $txnId, 'l' => $lineId]) as $m) {
+            foreach (DB::all('SELECT * FROM crate_movements WHERE txn_id = :t AND line_id = :l AND kind IN (' . self::sqlKinds(self::CHOSEN_KINDS) . ') ORDER BY id', ['t' => $txnId, 'l' => $lineId]) as $m) {
+                $keep = null;
+                if (!$voided && $dir === 'out' && $m['kind'] === self::outKind((string)$t['txn_type']) && (int)$m['site_id'] === $site) {
+                    $keep = $claim(fn($r) => (int)($r['id'] ?? 0) === (int)$m['crate_id'] && abs(round((float)($r['qty'] ?? 0), 4) - (float)$m['qty']) <= self::EPS);
+                    if ($keep !== null) {
+                        $r = $rows[$keep];
+                        DB::update('crate_movements', ['move_date' => $t['txn_date'], 'whole' => (int)($r['whole'] ?? 0), 'customer_id' => $t['customer_id'],
+                            'note' => isset($r['note']) && $r['note'] !== '' ? mb_substr((string)$r['note'], 0, 255) : $m['note']], 'id = :id', ['id' => $m['id']]);
+                    }
+                } elseif (!$voided && $dir === 'move' && $m['kind'] === 'transfer' && (int)$m['site_id'] === $site && (int)$m['site2_id'] === $to) {
+                    $keep = $claim(fn($r) => (int)($r['id'] ?? 0) === (int)$m['crate_id']);
+                    if ($keep !== null) {
+                        DB::update('crate_movements', ['move_date' => $t['txn_date']], 'id = :id', ['id' => $m['id']]);
+                    }
+                } elseif (!$voided && $dir === 'pack' && $m['kind'] === 'transfer' && (int)$m['site_id'] === $site && (int)$m['site2_id'] === $to
+                    && ($c = DB::row('SELECT * FROM crates WHERE id = :c AND receive_txn_id = :t AND receive_line_id = :l', ['c' => $m['crate_id'], 't' => $txnId, 'l' => $lineId]))) {
+                    // a crate filled by this line, sent with it: kept when it is typed again just as it was filled
+                    $keep = $claim(fn($r) => self::samePacked($c, $r));
+                    if ($keep !== null) {
+                        DB::update('crate_movements', ['move_date' => $t['txn_date']], 'id = :id', ['id' => $m['id']]);
+                    }
+                }
+                if ($keep !== null) {
+                    $touched[(int)$m['crate_id']] = 1;
+                    $keptCount[(int)$lineId]++;
+                    continue;
+                }
                 self::undoMovement($m, $touched, $pairs);
             }
             if ($dir !== 'in') {
                 foreach (DB::all('SELECT * FROM crates WHERE receive_txn_id = :t AND receive_line_id = :l', ['t' => $txnId, 'l' => $lineId]) as $c) {
+                    // v15: a crate filled by this line and kept where it was filled (a dispatch to the same site) is kept too
+                    if (!$voided && $dir === 'pack' && (!$to || $to === $site) && (int)$c['site_id'] === $site && !DB::value("SELECT 1 FROM crate_movements WHERE crate_id = :c AND kind = 'transfer' AND txn_id = :t LIMIT 1", ['c' => $c['id'], 't' => $txnId])
+                        && ($i = $claim(fn($r) => self::samePacked($c, $r))) !== null) {
+                        $keptCount[(int)$lineId]++;
+                        $touched[(int)$c['id']] = 1;
+                        continue;
+                    }
+                    // kept with its transfer above: its date follows the document
+                    $isKept = false;
+                    foreach ($kept[(int)$lineId] as $i => $_) {
+                        if ($dir === 'pack' && self::samePacked($c, $rows[$i]) && DB::value("SELECT 1 FROM crate_movements WHERE crate_id = :c AND kind = 'transfer' AND txn_id = :t LIMIT 1", ['c' => $c['id'], 't' => $txnId])) {
+                            $isKept = true;
+                        }
+                    }
+                    if ($isKept) {
+                        DB::update('crates', ['received_date' => $t['txn_date']], 'id = :id', ['id' => $c['id']]);
+                        DB::run("UPDATE crate_movements SET move_date = :d WHERE crate_id = :c AND kind = 'pack'", ['d' => $t['txn_date'], 'c' => $c['id']]);
+                        continue;
+                    }
                     self::removeReceived($c, $pairs);
                 }
             }
-            $count = 0;
+        }
+        foreach ($map as $lineId => $data) {
+            $line = $lines[(int)$lineId] ?? null;
+            if (!$line) {
+                continue;
+            }
+            $site = (int)($line['site_id'] ?: $t['site_id']);
+            $dir = $data['dir'] ?? null;
+            $count = $keptCount[(int)$lineId] ?? 0;
+            // the rows still to take (the others are already in place)
+            $todo = [];
+            foreach (array_values((array)($data['rows'] ?? [])) as $i => $r) {
+                if (empty($kept[(int)$lineId][$i])) {
+                    $todo[] = $r;
+                }
+            }
             if ($dir === 'in' && !$voided) {
                 $count = self::syncReceived($t, $line, $site, $data['rows'], $touched, $pairs);
             } elseif ($dir === 'in') {
@@ -564,7 +674,7 @@ final class Crates
                     self::removeReceived($c, $pairs);
                 }
             } elseif ($dir === 'out' && !$voided) {
-                foreach ($data['rows'] as $r) {
+                foreach ($todo as $r) {
                     $crate = DB::row('SELECT * FROM crates WHERE id = :id', ['id' => $r['id']]);
                     if (!$crate || (int)$crate['item_id'] !== (int)$line['item_id'] || (int)$crate['site_id'] !== $site || $crate['status'] === 'converted') {
                         fail(self::word((int)$line['item_id']) . ' ' . ($crate['crate_no'] ?? '#' . $r['id']) . ' is not an open ' . strtolower(self::word((int)$line['item_id'])) . ' of this item at this site.');
@@ -581,7 +691,7 @@ final class Crates
                 $pairs[$line['item_id'] . ':' . $site] = 1;
             } elseif ($dir === 'adjust' && !$voided) {
                 // v3: each crate's own adjustment (qty kept as what was taken out of it: negative when kilos were put back)
-                foreach ($data['rows'] as $r) {
+                foreach ($todo as $r) {
                     $crate = DB::row('SELECT * FROM crates WHERE id = :id', ['id' => $r['id']]);
                     if (!$crate || (int)$crate['item_id'] !== (int)$line['item_id'] || (int)$crate['site_id'] !== $site || $crate['status'] === 'converted') {
                         fail(self::word((int)$line['item_id']) . ' ' . ($crate['crate_no'] ?? '#' . $r['id']) . ' is not an open ' . strtolower(self::word((int)$line['item_id'])) . ' of this item at this site.');
@@ -599,10 +709,9 @@ final class Crates
                 $pairs[$line['item_id'] . ':' . $site] = 1;
             } elseif ($dir === 'pack' && !$voided) {
                 // v4: loose kilos (or packs) of the site put into new crates, which then go with the dispatch to the other site
-                $to = (int)($t['site2_id'] ?? 0);
                 $unitCost = (float)$line['qty'] > 0 && (float)$line['cost_amount'] > 0 ? round((float)$line['cost_amount'] / (float)$line['qty'], 4)
                     : TransferClosing::unitCost((int)$line['item_id']);
-                foreach ($data['rows'] as $r) {
+                foreach ($todo as $r) {
                     $cid = self::makePacked((int)$line['item_id'], $site, $r, $unitCost, (string)$t['txn_date'], $txnId, (int)$lineId, 'Packed from loose stock');
                     if ($to && $to !== $site) {
                         DB::insert('crate_movements', [
@@ -619,8 +728,7 @@ final class Crates
                     $pairs[$line['item_id'] . ':' . $to] = 1;
                 }
             } elseif ($dir === 'move' && !$voided) {
-                $to = (int)($t['site2_id'] ?? 0);
-                foreach ($data['rows'] as $r) {
+                foreach ($todo as $r) {
                     $crate = DB::row('SELECT * FROM crates WHERE id = :id', ['id' => $r['id']]);
                     if (!$crate || $crate['status'] !== 'open' || (int)$crate['item_id'] !== (int)$line['item_id'] || (int)$crate['site_id'] !== $site) {
                         fail(self::word((int)$line['item_id']) . ' ' . ($crate['crate_no'] ?? '#' . $r['id']) . ' is not an open ' . strtolower(self::word((int)$line['item_id'])) . ' of this item at the site it is moved from.');
@@ -703,6 +811,24 @@ final class Crates
         }
     }
 
+    /**
+     * v15: the movements of one crate on a document are put back (a move brings the crate back where it was, a sale or
+     * a shrinkage gives the kilos back), without the crates being squared with the stock: the caller saves the document
+     * again straight after (Inventory Transfer Closing, edited). Refused when the crate has moved on since.
+     */
+    public static function detachCrate(int $txnId, int $crateId): void
+    {
+        $touched = [];
+        $pairs = [];
+        foreach (DB::all('SELECT id, crate_id, line_id FROM crate_movements WHERE txn_id = :t AND crate_id = :c AND kind IN (' . self::sqlKinds(self::CHOSEN_KINDS) . ') ORDER BY id DESC',
+            ['t' => $txnId, 'c' => $crateId]) as $m) {
+            self::undoMovement($m, $touched, $pairs);
+        }
+        foreach (array_keys($touched) as $cid) {
+            self::recompute((int)$cid);
+        }
+    }
+
     /** Puts back what one movement did (a sale gives the kilos back; a move puts the crate back where it was) */
     private static function undoMovement(array $m, array &$touched, array &$pairs): void
     {
@@ -712,10 +838,16 @@ final class Crates
         }
         if ($mv['kind'] === 'transfer') {
             // the crate goes back to the site it came from, unless it has moved on since
-            $later = DB::value('SELECT 1 FROM crate_movements WHERE crate_id = :c AND id > :id AND kind IN (' . self::sqlKinds(self::CHOSEN_KINDS) . ') AND (txn_id IS NULL OR txn_id <> :t) LIMIT 1',
+            $later = DB::row('SELECT txn_id, kind FROM crate_movements WHERE crate_id = :c AND id > :id AND kind IN (' . self::sqlKinds(self::CHOSEN_KINDS) . ') AND (txn_id IS NULL OR txn_id <> :t) ORDER BY id LIMIT 1',
                 ['c' => $mv['crate_id'], 'id' => $mv['id'], 't' => (int)$mv['txn_id']]);
             if ($later) {
-                fail(self::word((int)$mv['item_id']) . ' ' . DB::value('SELECT crate_no FROM crates WHERE id = :c', ['c' => $mv['crate_id']]) . ' was moved here and has been sold or moved again since. Undo that first.');
+                // v15: says where it went and what used it since
+                $w = self::word((int)$mv['item_id']);
+                $no = (string)DB::value('SELECT crate_no FROM crates WHERE id = :c', ['c' => $mv['crate_id']]);
+                $at = (string)DB::value('SELECT name FROM sites WHERE id = :s', ['s' => (int)$mv['site2_id']]);
+                $doc = $later['txn_id'] && ($lt = Txn::load((int)$later['txn_id'])) ? Txn::ref($lt) : 'another document';
+                fail($w . ' ' . $no . ' went to ' . ($at !== '' ? $at : 'the other site') . ' and was ' . (['transfer' => 'moved again', 'shrink' => 'adjusted for shrinkage', 'shortage' => 'charged as a shortage', 'adjust' => 'adjusted'][$later['kind']] ?? 'sold from')
+                    . ' on ' . $doc . ' since, so it cannot be taken back. Keep ' . strtolower($w) . ' ' . $no . ' as it was, or change ' . $doc . ' first.');
             }
             DB::update('crates', ['site_id' => (int)$mv['site_id']], 'id = :id', ['id' => (int)$mv['crate_id']]);
             $pairs[$mv['item_id'] . ':' . $mv['site_id']] = 1;
@@ -783,10 +915,12 @@ final class Crates
     }
 
     /** v4: the open crate that already carries a number (any item), or null */
-    public static function numberInUse(string $no): ?array
+    public static function numberInUse(string $no, ?int $txnId = null): ?array
     {
         $no = trim($no);
-        return $no === '' ? null : DB::row("SELECT c.id, c.crate_no, c.item_id, i.code FROM crates c JOIN items i ON i.id = c.item_id WHERE c.crate_no = :n AND c.status = 'open' LIMIT 1", ['n' => $no]);
+        // v15: a document being edited may use again the numbers of the crates it filled itself
+        return $no === '' ? null : DB::row("SELECT c.id, c.crate_no, c.item_id, i.code FROM crates c JOIN items i ON i.id = c.item_id WHERE c.crate_no = :n AND c.status = 'open'"
+            . ($txnId ? ' AND (c.receive_txn_id IS NULL OR c.receive_txn_id <> :t)' : '') . ' LIMIT 1', ['n' => $no] + ($txnId ? ['t' => $txnId] : []));
     }
 
     /** Two open crates can never carry the same number (a crate is one physical container) */
@@ -1272,7 +1406,7 @@ final class Crates
                     fail(self::word($itemId) . ' number ' . $no . ' is typed twice on this document.');
                 }
                 $used['nos'][$k] = 1;
-                if ($clash = self::numberInUse($no)) {
+                if ($clash = self::numberInUse($no, $txnId)) {
                     $w = strtolower(self::word((int)$clash['item_id']));
                     fail('Number ' . $no . ' is already in use by an open ' . $w . ' of ' . $clash['code'] . '. Use another number, or finish that ' . $w . ' first.');
                 }
@@ -1291,6 +1425,16 @@ final class Crates
                 . ', and ' . self::fig($used['qty'][$k], $unit) . ' ' . $unit . ' is being put into ' . strtolower(self::containerName($itemId)) . '. Lower the weights, or choose another group.');
         }
         return ['dir' => 'pack', 'rows' => $rows, 'qty' => round($total, 4), 'count' => count($rows), 'prod' => $prod, 'exp' => $exp, 'key' => $key];
+    }
+
+    /** v15: a crate filled from loose stock is typed again just as it was filled (number, weight, heads and dates) */
+    private static function samePacked(array $c, array $r): bool
+    {
+        return mb_strtolower(trim((string)($r['no'] ?? ''))) === mb_strtolower((string)$c['crate_no'])
+            && abs(round((float)($r['qty'] ?? 0), 4) - (float)$c['qty_in']) <= self::EPS
+            && abs(round((float)($r['pcs'] ?? 0), 2) - (float)$c['pcs']) < 0.005
+            && (string)($r['prod'] ?? '') === (string)($c['production_date'] ?? '')
+            && (string)($r['exp'] ?? '') === (string)($c['expiry_date'] ?? '');
     }
 
     /** One crate made from loose stock, with its 'pack' movement. Returns its id. */

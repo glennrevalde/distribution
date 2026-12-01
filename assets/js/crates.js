@@ -344,8 +344,13 @@
       + '<td><input class="form-control form-control-sm" data-c="no" value="' + esc(c.no || '') + '"' + (c.own ? ' data-own="1"' : '') + ' aria-label="Crate number"></td>'
       + '<td class="num"><input class="form-control form-control-sm text-end" inputmode="decimal" data-c="pcs" value="' + esc(c.pcs ? c.pcs : '') + '" aria-label="Heads"></td>'
       + '<td class="num"><input class="form-control form-control-sm text-end crate-fig" inputmode="decimal" data-c="fig" value="' + esc(c.fig || '') + '" aria-label="Dispatch figure"></td>'
-      + '<td class="num"><input class="form-control form-control-sm text-end crate-kg" inputmode="decimal" data-c="qty" value="' + esc(c.qty ? q2(c.qty) : '') + '" aria-label="Weight"></td>'
+      + '<td class="num"><input class="form-control form-control-sm text-end crate-kg" inputmode="decimal" data-c="qty" value="' + esc(c.qty ? wq(c.qty) : '') + '" aria-label="Weight"></td>'
       + '<td class="text-end"><button type="button" class="btn btn-sm btn-link text-danger p-0" data-cw-del title="Remove this crate" aria-label="Remove this crate"><i class="bi bi-x-lg"></i></button></td></tr>';
+  }
+  /** v15: a weight as the scale shows it (12.50), kept exact when it has more decimals */
+  function wq(v) {
+    const n = q2(v);
+    return isWeight(state.base) && Math.abs(n * 100 - Math.round(n * 100)) < 1e-6 ? n.toFixed(2) : String(n);
   }
 
   function renderPack(list) {

@@ -81,12 +81,7 @@ if ($a === 'edit') {
             Access::denyPage($pageKey, 'edit a dispatch of another site on');
         }
     }
-    // crates sent (or packed) with the dispatch are at the other site now: such a dispatch is voided and recorded again
-    if (Crates::ready() && DB::value("SELECT 1 FROM crate_movements WHERE txn_id = :t AND kind IN ('transfer', 'pack') LIMIT 1", ['t' => $edit['id']])) {
-        flash('warning', Txn::ref($edit) . ' sent crates to ' . (string)DB::value('SELECT name FROM sites WHERE id = :s', ['s' => $edit['site2_id']])
-            . '. A dispatch of crates is not edited: void it (the crates go back, and crates it packed become loose stock again) and record it again.');
-        redirect(Txn::url($edit));
-    }
+    // v15: a dispatch of crates is edited too: the crates kept as they were stay where they are, the others go back
 } else {
     Access::require($pageKey, 'create');
 }
@@ -155,6 +150,27 @@ handle_post(function () use ($pageKey, $type, $edit, $ownOut, $postedFrom, $site
     $used = [];         // what earlier lines packed: crate numbers and kilos of each group (v8: of each site)
     $exclude = $edit ? (int)$edit['id'] : null;
     $crated = Crates::ready() ? Crates::crateItems() : [];
+    // v15: editing, a crate sent (or filled) again keeps the line it was on, so what happened to it since stays as it is
+    $oldMove = [];      // crate id => [line id, site]
+    $oldPack = [];      // "item@site#number" => line id
+    $takenIds = [];
+    if ($edit && Crates::ready()) {
+        foreach (DB::all("SELECT m.crate_id, m.line_id, m.site_id FROM crate_movements m JOIN crates c ON c.id = m.crate_id
+                           WHERE m.txn_id = :t AND m.kind = 'transfer' AND (c.receive_txn_id IS NULL OR c.receive_txn_id <> :t2)", ['t' => $edit['id'], 't2' => $edit['id']]) as $m) {
+            $oldMove[(int)$m['crate_id']] = [(int)$m['line_id'], (int)$m['site_id']];
+        }
+        foreach (DB::all("SELECT c.crate_no, c.item_id, c.receive_line_id, m.site_id FROM crates c JOIN crate_movements m ON m.crate_id = c.id AND m.kind = 'pack'
+                           WHERE c.receive_txn_id = :t", ['t' => $edit['id']]) as $c) {
+            $oldPack[(int)$c['item_id'] . '@' . (int)$c['site_id'] . '#' . mb_strtolower((string)$c['crate_no'])] = (int)$c['receive_line_id'];
+        }
+    }
+    $keepLine = function (?int $lineId) use (&$takenIds): ?int {
+        if (!$lineId || isset($takenIds[$lineId])) {
+            return null;
+        }
+        $takenIds[$lineId] = 1;
+        return $lineId;
+    };
     foreach ((array)($_POST['rows'] ?? []) as $r) {
         $iid = (int)($r['item_id'] ?? 0);
         if (!$iid) {
@@ -186,7 +202,8 @@ handle_post(function () use ($pageKey, $type, $edit, $ownOut, $postedFrom, $site
             // other site in the crates' dates (the group's, or the dates typed for stock that had none)
             $fromGroup = Lots::split((string)($pk['key'] ?? '|'));
             foreach ($pk['rows'] as $c) {
-                $line = ['line_kind' => 'item', 'item_id' => $iid, 'qty' => (float)$c['qty'], 'description' => $name, 'site_id' => $from,
+                $line = ['id' => $keepLine($oldPack[$iid . '@' . $from . '#' . mb_strtolower((string)$c['no'])] ?? null),
+                    'line_kind' => 'item', 'item_id' => $iid, 'qty' => (float)$c['qty'], 'description' => $name, 'site_id' => $from,
                     'uom_id' => $crated[$iid]['unit_id'], 'unit' => $crated[$iid]['code'], 'uom_qty' => 1, 'uom_factor' => round((float)$c['qty'], 6),
                     '_crates' => ['dir' => 'pack', 'rows' => [$c], 'from' => $fromGroup]];
                 if ($lotOn) {
@@ -202,7 +219,9 @@ handle_post(function () use ($pageKey, $type, $edit, $ownOut, $postedFrom, $site
         if (isset($crated[$iid]) && trim((string)($r['crates'] ?? '')) !== '') {
             $cr = Crates::fromRow($r, $iid, 'out', true, $code, $from, $exclude, $date);
             foreach ($cr['rows'] ?? [] as $c) {
-                $line = ['line_kind' => 'item', 'item_id' => $iid, 'qty' => (float)$c['qty'], 'description' => $name, 'site_id' => $from,
+                $was = $oldMove[(int)$c['id']] ?? null;
+                $line = ['id' => $was && $was[1] === $from ? $keepLine($was[0]) : null,
+                    'line_kind' => 'item', 'item_id' => $iid, 'qty' => (float)$c['qty'], 'description' => $name, 'site_id' => $from,
                     'uom_id' => $crated[$iid]['unit_id'], 'unit' => $crated[$iid]['code'], 'uom_qty' => 1, 'uom_factor' => round((float)$c['qty'], 6),
                     '_crates' => ['dir' => 'move', 'rows' => [['id' => (int)$c['id']]]]];
                 if ($lotOn) {
@@ -229,7 +248,7 @@ handle_post(function () use ($pageKey, $type, $edit, $ownOut, $postedFrom, $site
                     fail($code . ': only ' . qty(max(0, $have)) . ' left with ' . Lots::label($prod, $exp) . $at . '. Send at most that from this date group, and the rest from another.');
                 }
                 $lineId = (int)($r['lot_ids'][$key] ?? 0);
-                $line = ['id' => $lineId ?: null, 'line_kind' => 'item', 'item_id' => $iid, 'qty' => $q, 'description' => $name, 'site_id' => $from,
+                $line = ['id' => $keepLine($lineId ?: null), 'line_kind' => 'item', 'item_id' => $iid, 'qty' => $q, 'description' => $name, 'site_id' => $from,
                     'production_date' => $prod, 'expiry_date' => $exp];
                 $lines[] = $line;
                 $looseCheck[] = $line;
@@ -245,7 +264,7 @@ handle_post(function () use ($pageKey, $type, $edit, $ownOut, $postedFrom, $site
         if ($want[$from][$iid] > $avail + 0.00001 && Settings::get('allow_negative_stock') !== '1') {
             fail('Not enough stock of ' . $code . $at . ' (' . qty($avail) . ').');
         }
-        $line = ['id' => (int)($r['id'] ?? 0) ?: null, 'line_kind' => 'item', 'item_id' => $iid, 'qty' => $q, 'description' => $name, 'site_id' => $from];
+        $line = ['id' => $keepLine((int)($r['id'] ?? 0) ?: null), 'line_kind' => 'item', 'item_id' => $iid, 'qty' => $q, 'description' => $name, 'site_id' => $from];
         if ($lotOn) {
             $line += Lots::fromRow($r, $iid, 'out', false, $code);
             if ($line['production_date'] || $line['expiry_date']) {
@@ -271,7 +290,14 @@ handle_post(function () use ($pageKey, $type, $edit, $ownOut, $postedFrom, $site
     if ($edit) {
         $id = Txn::save($type, $h, $lines, (int)$edit['id'], ['reason' => trim((string)p('reason')) ?: null]);
         DispatchRequests::linkDispatch($id, null, $to, $date);
-        flash('success', Txn::ref(Txn::load($id)) . ' updated. Stock at both sites follows the new quantities.');
+        // v15: what it sends now in crates (and sacks), counted apart
+        $sent = [];
+        foreach (DB::all("SELECT c.item_id FROM crate_movements m JOIN crates c ON c.id = m.crate_id WHERE m.txn_id = :t AND m.kind = 'transfer'", ['t' => $id]) as $cm) {
+            $w = Crates::word((int)$cm['item_id']);
+            $sent[$w] = ($sent[$w] ?? 0) + 1;
+        }
+        flash('success', Txn::ref(Txn::load($id)) . ' updated. Stock at both sites follows the new quantities'
+            . ($sent ? '; it sends ' . Crates::wordsText($sent) . ' to ' . ($siteNames[$to] ?? 'the To site') : '') . '.');
         redirect(url($pageKey, ['a' => 'view', 'id' => $id]));
     }
     $id = Txn::save($type, $h, $lines);
@@ -335,9 +361,53 @@ if (is_post()) {
 } elseif ($edit) {
     $rows = [];
     $byItem = [];
+    // v15: the crates the dispatch sent whole, and the crates it filled from loose stock, by the line they are on
+    $movedOn = [];
+    $packedOn = [];
+    if (Crates::ready()) {
+        foreach (array_unique(array_map(fn($l) => $lineSite($l, $edit), $editLines)) as $ls) {
+            foreach (Crates::movedBy((int)$edit['id'], (int)$ls) as $c) {
+                $movedOn[(int)$c['move_line_id']][] = $c;
+            }
+        }
+        foreach (DB::all('SELECT * FROM crates WHERE receive_txn_id = :t ORDER BY id', ['t' => $edit['id']]) as $c) {
+            $packedOn[(int)$c['receive_line_id']][] = $c;
+        }
+    }
+    $crateRow = [];     // group key => index of the form row that holds the crates
     foreach ($editLines as $l) {
         $iid = (int)$l['item_id'];
         $ls = $lineSite($l, $edit);
+        if (isset($movedOn[(int)$l['id']])) {
+            // crates sent whole: one form line per item and site, its crates ticked in the window
+            $gk = 'move@' . $iid . '@' . $ls;
+            if (!isset($crateRow[$gk])) {
+                $crateRow[$gk] = count($rows);
+                $rows[] = ['item_id' => $iid, 'site_id' => $ls, 'qty' => '', 'convert' => '', 'crates' => []];
+            }
+            foreach ($movedOn[(int)$l['id']] as $c) {
+                $rows[$crateRow[$gk]]['crates'][] = ['id' => (int)$c['id'], 'qty' => round((float)$c['qty_left'], 4), 'no' => (string)$c['crate_no']];
+            }
+            continue;
+        }
+        if (isset($packedOn[(int)$l['id']])) {
+            // crates filled from loose stock: one form line per item, site and the group the kilos came from
+            $groupKey = isset($lotTracked[$iid]) ? Lots::key($l['production_date'] ?: null, $l['expiry_date'] ?: null) : Lots::key(null, null);
+            $undated = $groupKey === Lots::key(null, null);
+            $first = $packedOn[(int)$l['id']][0];
+            $pp = $undated ? (string)($first['production_date'] ?? '') : '';
+            $pe = $undated ? (string)($first['expiry_date'] ?? '') : '';
+            $gk = 'pack@' . $iid . '@' . $ls . '#' . $groupKey . '#' . $pp . '#' . $pe;
+            if (!isset($crateRow[$gk])) {
+                $crateRow[$gk] = count($rows);
+                $rows[] = ['item_id' => $iid, 'site_id' => $ls, 'qty' => '', 'convert' => 'pack', 'crates' => [], 'pack_lot' => $groupKey, 'pack_prod' => $pp, 'pack_exp' => $pe,
+                    'pack_label' => $undated ? 'No production or expiry date' : Lots::label($l['production_date'] ?: null, $l['expiry_date'] ?: null)];
+            }
+            foreach ($packedOn[(int)$l['id']] as $c) {
+                $rows[$crateRow[$gk]]['crates'][] = ['no' => (string)$c['crate_no'], 'pcs' => (float)$c['pcs'], 'qty' => round((float)$c['qty_in'], 4)];
+            }
+            continue;
+        }
         if (!isset($lotTracked[$iid])) {
             $rows[] = ['id' => $l['id'], 'item_id' => $iid, 'site_id' => $ls, 'qty' => rtrim(rtrim(number_format((float)$l['qty'], 4, '.', ''), '0'), '.')];
             continue;
@@ -360,6 +430,13 @@ if (is_post()) {
             $rows[$k]['lot_ids'][$key] ??= (int)$l['id'];
         }
     }
+    // the crates as the window keeps them (JSON on the line)
+    foreach ($rows as &$er) {
+        if (isset($er['crates']) && is_array($er['crates'])) {
+            $er['crates'] = $er['crates'] ? json_encode($er['crates']) : '';
+        }
+    }
+    unset($er);
 } elseif ($prefill) {
     $rows = array_values(array_filter($prefill['rows'], fn($r) => in_array((int)$r['site_id'], $fromSites, true)));
 } else {
@@ -404,7 +481,7 @@ $crateCell = function (array $r, string $i) use ($crateItems): string {
     $on = $iid && isset($crateItems[$iid]);
     $n = 'rows[' . h($i) . ']';
     return '<td class="tr-crates-cell"><input type="hidden" name="' . $n . '[crates]" value="' . h($on ? (string)($r['crates'] ?? '') : '') . '" data-tr-crates' . (($r['convert'] ?? '') === 'pack' ? ' data-pack-crates' : '') . '>'
-        . '<input type="hidden" name="' . $n . '[pack_lot]" value="' . h((string)($r['pack_lot'] ?? '')) . '" data-pack-lot>'
+        . '<input type="hidden" name="' . $n . '[pack_lot]" value="' . h((string)($r['pack_lot'] ?? '')) . '" data-pack-lot' . (!empty($r['pack_label']) ? ' data-label="' . h((string)$r['pack_label']) . '"' : '') . '>'
         . '<input type="hidden" name="' . $n . '[pack_prod]" value="' . h((string)($r['pack_prod'] ?? '')) . '" data-pack-prod>'
         . '<input type="hidden" name="' . $n . '[pack_exp]" value="' . h((string)($r['pack_exp'] ?? '')) . '" data-pack-exp>'
         . '<button type="button" class="btn btn-sm crate-btn" data-tr-crate-open' . ($on ? '' : ' disabled') . ' title="Choose the crates sent, or fill crates from loose stock">'
@@ -466,7 +543,10 @@ if ($fromReq && !is_post()) {
 }
 ?>
 <?php if ($edit): ?>
-<p class="text-muted small">Saving sends the stock again: the quantities this dispatch moved go back to the sites they left, then the new lines leave their sites and arrive at the destination.</p>
+<div class="ds-editnote"><i class="bi bi-pencil-square" aria-hidden="true"></i><p><strong>Editing <?= h($edit['txn_no']) ?>.</strong> Saving sends the stock again: what this dispatch moved goes back to the sites it left, then the new lines leave their sites and arrive at the destination.
+  <?php if (Crates::ready() && DB::value("SELECT 1 FROM crate_movements WHERE txn_id = :t AND kind IN ('transfer', 'pack') LIMIT 1", ['t' => $edit['id']])): ?>
+  Crates kept as they are stay where they are, even when the To site has sold from them since; crates taken off go back to the site they left (crates filled from loose stock become loose stock again), and crates added are sent.
+  <?php endif; ?></p></div>
 <?php endif; ?>
 <?php if (!$edit && !$fromReq): ?><?= $waitingPanel() ?><?php endif; ?>
 <?php if ($fromReq): $fromDisp = DispatchRequests::hasDispatch($fromReq['id']); ?>

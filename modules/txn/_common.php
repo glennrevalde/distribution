@@ -717,9 +717,9 @@ function render_txn_view(array $t, string $pageKey): void
     // builds are edited on their own pages)
     $editable = !$voided && !$sigLocked && Access::can($pageKey, 'edit') && !in_array($type, ['pos_sale', 'pos_return', 'depreciation', 'asset_disposal', 'bank_charge', 'bank_interest', 'pos_over_short', 'refund',
         'finance_charge', 'shortage_charge'], true) && !TransferClosing::ownerOf($id);
-    // a transfer or dispatch that moved crates (or filled them from loose stock), and (v5) a change of production and
-    // expiry dates, are corrected by voiding them: no Edit button
-    if ($editable && in_array($type, ['inventory_transfer', 'inventory_dispatch', 'inventory_adjustment'], true) && Crates::ready()
+    // a transfer that moved crates, and (v5) a change of production and expiry dates, are corrected by voiding them: no
+    // Edit button (v15: a dispatch of crates is edited: the crates kept as they were stay where they are)
+    if ($editable && in_array($type, ['inventory_transfer', 'inventory_adjustment'], true) && Crates::ready()
         && DB::value("SELECT 1 FROM crate_movements WHERE txn_id = :t AND kind IN ('transfer', 'pack') LIMIT 1", ['t' => $id])) {
         $editable = false;
     }

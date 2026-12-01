@@ -24,6 +24,9 @@ final class TransferClosing
     /** id of the closing being voided: its own documents may be voided while it is */
     public static ?int $voiding = null;
 
+    /** v15: id of the closing being edited: its own documents are saved again (or voided) while it is */
+    public static ?int $editing = null;
+
     private static array $ready = [];
     private static array $owner = [];
 
@@ -55,7 +58,7 @@ final class TransferClosing
             self::$owner[$key] = $r ?: null;
         }
         $r = self::$owner[$key];
-        if (!$r || (self::$voiding !== null && (int)$r['id'] === self::$voiding)) {
+        if (!$r || (self::$voiding !== null && (int)$r['id'] === self::$voiding) || (self::$editing !== null && (int)$r['id'] === self::$editing)) {
             return null;
         }
         return (string)$r['closing_no'];
@@ -131,11 +134,69 @@ final class TransferClosing
     }
 
     /**
+     * v15: what a closing is edited against. Each line of the closing $closingId with the balance it closed then (the
+     * crate, or the item's stock outside crates) and 'closed' (what was typed on it); then what the site holds now that
+     * the closing did not take (stock that came in since stays for a later closing, unless it is ticked here).
+     */
+    public static function balancesFor(int $siteId, int $closingId): array
+    {
+        $rows = self::balances($siteId);
+        $c = self::load($closingId);
+        if (!$c || $c['status'] !== 'posted' || (int)$c['from_site_id'] !== $siteId) {
+            return $rows;
+        }
+        $at = [];
+        foreach ($rows as $i => $r) {
+            $at[$r['item_id'] . ':' . $r['crate_id']] = $i;
+        }
+        $units = null;
+        foreach (self::lines($closingId) as $l) {
+            $iid = (int)$l['item_id'];
+            $cid = (int)$l['crate_id'];
+            $took = round((float)$l['transfer_qty'] + (float)$l['shrink_qty'] + (float)$l['shortage_qty'], 4);
+            $k = $iid . ':' . $cid;
+            $closed = ['transfer' => (float)$l['transfer_qty'], 'shrink' => (float)$l['shrink_qty'], 'shortage' => (float)$l['shortage_qty'], 'note' => (string)$l['note']];
+            if (isset($at[$k])) {
+                // the line as it was closed: stock of it that came in since is not part of this closing
+                $rows[$at[$k]]['balance'] = $took;
+                $rows[$at[$k]]['closed'] = $closed;
+                continue;
+            }
+            $it = DB::row('SELECT i.code, i.name, i.unit, us.base_unit FROM items i LEFT JOIN uom_sets us ON us.id = i.uom_set_id WHERE i.id = :i', ['i' => $iid]);
+            $base = (string)(($it['base_unit'] ?? '') ?: ($it['unit'] ?? '') ?: ($l['unit'] ?: 'pc'));
+            $row = ['item_id' => $iid, 'code' => (string)$l['code'], 'name' => (string)$l['name'], 'base' => $base, 'crate_id' => $cid, 'crate_no' => (string)($l['crate_no'] ?? ''),
+                'pcs' => 0.0, 'prod' => null, 'exp' => null, 'balance' => $took, 'units' => [], 'closed' => $closed];
+            if ($cid) {
+                $cr = DB::row('SELECT crate_no, pcs, production_date, expiry_date FROM crates WHERE id = :c', ['c' => $cid]);
+                if ($cr) {
+                    $row = array_merge($row, ['crate_no' => (string)$cr['crate_no'], 'pcs' => (float)$cr['pcs'], 'prod' => $cr['production_date'], 'exp' => $cr['expiry_date']]);
+                }
+            } else {
+                $units ??= Uom::unitsByItem(array_values(array_unique(array_map(fn($x) => (int)$x['item_id'], self::lines($closingId)))));
+                $u = array_values(array_filter($units[$iid] ?? [], fn($x) => !$x['v'] && $x['factor'] > 0));
+                $row['units'] = count($u) > 1 ? $u : [];
+                $row['in_crates'] = Crates::ready() && (bool)Crates::crateUnit($iid);
+            }
+            $rows[] = $row;
+        }
+        // in the order of the list: by item, its crates (oldest dates first), then its stock outside crates
+        usort($rows, fn($a, $b) => [$a['code'], $a['crate_id'] ? 0 : 1, $a['exp'] === null || $a['exp'] === '', (string)$a['exp'], (int)$a['crate_id']]
+            <=> [$b['code'], $b['crate_id'] ? 0 : 1, $b['exp'] === null || $b['exp'] === '', (string)$b['exp'], (int)$b['crate_id']]);
+        return $rows;
+    }
+
+    /**
      * Records a closing: $h = closing_date, from_site_id, to_site_id, sales_rep_id, customer_id, shrink_account_id,
      * shortage_account_id, transferred_by, checked_by, received_by, memo. $posted = the lines as typed:
      * [item_id, crate_id, uom_id, balance, transfer, shrink, shortage, note, use]. Returns the closing id.
+     *
+     * v15: with $editId the closing is edited: the lines are checked against what the site held before it
+     * (balancesFor), its documents come off the books, the crates of the lines that changed come back as they were,
+     * and its transfer, shrinkage adjustment and shortage charge are saved again with the same numbers (made when
+     * newly needed, voided when no longer needed). Lines and crates left as they were keep what happened to them since.
+     * $h['reason'] goes in the audit trail.
      */
-    public static function save(array $h, array $posted): int
+    public static function save(array $h, array $posted, ?int $editId = null): int
     {
         if (!self::ready()) {
             fail('Inventory Transfer Closing needs the database update of this version (Super Admin > Database updates, or the migration file).');
@@ -157,11 +218,45 @@ final class TransferClosing
             fail('One of the sites chosen no longer exists.');
         }
 
-        return DB::tx(function () use ($h, $posted, $from, $to, $date, $sites) {
-            // what the site holds now, by line key
+        return DB::tx(function () use ($h, $posted, $from, $to, $date, $sites, $editId) {
+            $old = null;
+            if ($editId) {
+                $old = DB::row('SELECT * FROM transfer_closings WHERE id = :id FOR UPDATE', ['id' => $editId]);
+                if (!$old || $old['status'] !== 'posted') {
+                    fail('This closing is not posted (it may be void): it cannot be edited.');
+                }
+                if ((int)$old['from_site_id'] !== $from) {
+                    fail('The site closed cannot change. Void this closing and close the other site instead.');
+                }
+                self::$editing = $editId;
+                self::$owner = [];
+            }
+            try {
+                return self::record($h, $posted, $from, $to, $date, $sites, $old);
+            } finally {
+                self::$editing = null;
+                self::$owner = [];
+            }
+        });
+    }
+
+    /** The body of save(): the closing recorded, or (v15, $old) the closing $old edited */
+    private static function record(array $h, array $posted, int $from, int $to, string $date, array $sites, ?array $old): int
+    {
+        $editId = $old ? (int)$old['id'] : null;
+        {
+            // what the site holds now (v15: editing, what it held before this closing), by line key
             $now = [];
-            foreach (self::balances($from) as $b) {
+            foreach (($editId ? self::balancesFor($from, $editId) : self::balances($from)) as $b) {
                 $now[$b['item_id'] . ':' . $b['crate_id']] = $b;
+            }
+            // v15: a shortage keeps the cost it was charged at when the closing is edited
+            $oldCost = [];
+            if ($editId) {
+                foreach (self::lines($editId) as $ol) {
+                    $oldCost[(int)$ol['item_id'] . ':' . (int)$ol['crate_id']] = (float)$ol['unit_cost'];
+                    $oldCost[(int)$ol['item_id']] ??= (float)$ol['unit_cost'];
+                }
             }
             $unitsOf = Uom::unitsByItem(array_unique(array_map(fn($r) => (int)($r['item_id'] ?? 0), $posted)) ?: [0]);
             $lots = Lots::ready() && Lots::on();
@@ -213,7 +308,8 @@ final class TransferClosing
                 }
                 $lines[] = [
                     'line_no' => ++$n, 'item_id' => $iid, 'crate_id' => $cid ?: null, 'crate_no' => $cid ? $b['crate_no'] : null, 'unit' => $b['base'],
-                    'balance' => $bal, 'transfer_qty' => $tq, 'shrink_qty' => $sq, 'shortage_qty' => $oq, 'unit_cost' => self::unitCost($iid),
+                    'balance' => $bal, 'transfer_qty' => $tq, 'shrink_qty' => $sq, 'shortage_qty' => $oq,
+                    'unit_cost' => $oldCost[$iid . ':' . $cid] ?? $oldCost[$iid] ?? self::unitCost($iid),
                     'note' => mb_substr(trim((string)($r['note'] ?? '')), 0, 255) ?: null,
                     '_name' => (string)$b['name'], '_prod' => $b['prod'], '_exp' => $b['exp'], '_dated' => $lots && Lots::itemTracked($iid),
                 ];
@@ -232,9 +328,88 @@ final class TransferClosing
             }
             $shrinkAcct = (int)($h['shrink_account_id'] ?? 0) ?: Accts::get('inventory_adjustment');
             $shortAcct = (int)($h['shortage_account_id'] ?? 0) ?: Accts::get('shortage_receivable');
-            $no = Seq::next('transfer_closing');
+            $no = $old ? (string)$old['closing_no'] : Seq::next('transfer_closing');
             $memo = trim((string)($h['memo'] ?? ''));
             $ref = 'Inventory Transfer Closing ' . $no;
+            $why = $old ? $ref . ' edited' . (trim((string)($h['reason'] ?? '')) !== '' ? ': ' . trim((string)$h['reason']) : '') : null;
+
+            // v15: editing. The documents it made (those not void), the crates whose lines changed, and the lines they had
+            $docs = ['shrink' => null, 'shortage' => null, 'transfer' => null];
+            $changed = [];
+            $lineOf = fn(?int $txnId, int $iid, int $cid): ?int => null;
+            if ($old) {
+                foreach (['shrink' => 'shrink_txn_id', 'shortage' => 'shortage_txn_id', 'transfer' => 'transfer_txn_id'] as $k => $col) {
+                    $tid = (int)($old[$col] ?? 0);
+                    if ($tid && ($t = Txn::load($tid)) && (int)$t['is_voided'] === 0) {
+                        $docs[$k] = $tid;
+                    }
+                }
+                $before = [];
+                foreach (self::lines($editId) as $ol) {
+                    $before[(int)$ol['item_id'] . ':' . (int)$ol['crate_id']] = $ol;
+                }
+                $after = [];
+                foreach ($lines as $l) {
+                    $after[$l['item_id'] . ':' . (int)$l['crate_id']] = $l;
+                }
+                $toChanged = (int)$old['to_site_id'] !== $to;
+                foreach (array_unique(array_merge(array_keys($before), array_keys($after))) as $k) {
+                    $cid = (int)explode(':', (string)$k)[1];
+                    if (!$cid) {
+                        continue;
+                    }
+                    $o = $before[$k] ?? null;
+                    $nw = $after[$k] ?? null;
+                    $same = $o && $nw && abs((float)$o['transfer_qty'] - $nw['transfer_qty']) <= self::EPS && abs((float)$o['shrink_qty'] - $nw['shrink_qty']) <= self::EPS
+                        && abs((float)$o['shortage_qty'] - $nw['shortage_qty']) <= self::EPS && !($toChanged && $nw['transfer_qty'] > self::EPS);
+                    if (!$same) {
+                        $changed[$cid] = true;
+                    }
+                }
+                // a shortage charge already paid (in part) keeps its amount and the person it is charged to
+                if ($docs['shortage']) {
+                    $paid = (float)DB::value('SELECT COALESCE(SUM(amount + discount + withholding),0) FROM payment_applications WHERE target_txn_id = :t', ['t' => $docs['shortage']]);
+                    $newAmt = 0.0;
+                    foreach ($lines as $l) {
+                        $newAmt += r2($l['shortage_qty'] * $l['unit_cost']);
+                    }
+                    if ($paid > 0.004 && (abs(r2($newAmt) - (float)$old['shortage_amount']) > 0.004 || (int)$customerId !== (int)$old['customer_id'])) {
+                        $sc = Txn::load($docs['shortage']);
+                        fail(Txn::ref($sc) . ' has ' . money($paid) . ' collected on it. Remove that payment from it first (edit the payment in Receive Payments) to change the shortage or the person it is charged to.');
+                    }
+                }
+                // 1. the documents come off the books (newest first, as when the closing is voided)
+                foreach (['transfer', 'shortage', 'shrink'] as $k) {
+                    if ($docs[$k]) {
+                        Posting::unpost($docs[$k]);
+                    }
+                }
+                // 2. the crates of the lines that changed come back as they were before the closing (refused when a
+                //    crate that came back has been sent out or sold since)
+                foreach (array_keys($changed) as $cid) {
+                    foreach (['transfer', 'shortage', 'shrink'] as $k) {
+                        if ($docs[$k]) {
+                            Crates::detachCrate($docs[$k], (int)$cid);
+                        }
+                    }
+                }
+                // the line each crate (or each item outside crates) had on each document, so what did not change stays put
+                $usedLines = [];
+                $lineOf = function (?int $txnId, int $iid, int $cid) use (&$usedLines): ?int {
+                    if (!$txnId) {
+                        return null;
+                    }
+                    $id = $cid
+                        ? (int)DB::value('SELECT line_id FROM crate_movements WHERE txn_id = :t AND crate_id = :c ORDER BY id LIMIT 1', ['t' => $txnId, 'c' => $cid])
+                        : (int)DB::value('SELECT l.id FROM transaction_lines l WHERE l.txn_id = :t AND l.item_id = :i AND l.crate_count = 0
+                                            AND NOT EXISTS (SELECT 1 FROM crate_movements m WHERE m.line_id = l.id AND m.txn_id = l.txn_id) ORDER BY l.id LIMIT 1', ['t' => $txnId, 'i' => $iid]);
+                    if (!$id || isset($usedLines[$id])) {
+                        return null;
+                    }
+                    $usedLines[$id] = 1;
+                    return $id;
+                };
+            }
 
             // 1. shrinkage: an adjustment at the site closed, from the crate itself for crate lines
             $shrinkId = null;
@@ -251,13 +426,16 @@ final class TransferClosing
                             $line['expiry_date'] = $l['_exp'];
                         }
                     }
+                    if ($old && ($lid = $lineOf($docs['shrink'], (int)$l['item_id'], (int)$l['crate_id']))) {
+                        $line = ['id' => $lid] + $line;
+                    }
                     $adj[] = $line;
                 }
             }
             if ($adj) {
                 $shrinkId = Txn::save('inventory_adjustment', ['txn_date' => $date, 'site_id' => $from, 'account_id' => $shrinkAcct, 'ref_no' => $no,
                     'memo' => mb_substr('Shrinkage - ' . $ref . ($memo !== '' ? ' - ' . $memo : ''), 0, 255), 'status' => 'open', 'sales_rep_id' => $repId],
-                    $adj, null, ['reason' => 'Shrinkage on ' . $ref]);
+                    $adj, $docs['shrink'], ['reason' => $why ?? 'Shrinkage on ' . $ref]);
             }
 
             // 2. shortage: charged to the employee as a customer at cost (not a sale)
@@ -276,13 +454,16 @@ final class TransferClosing
                             $line['expiry_date'] = $l['_exp'];
                         }
                     }
+                    if ($old && ($lid = $lineOf($docs['shortage'], (int)$l['item_id'], (int)$l['crate_id']))) {
+                        $line = ['id' => $lid] + $line;
+                    }
                     $sc[] = $line;
                 }
             }
             if ($sc) {
                 $shortId = Txn::save('shortage_charge', ['txn_date' => $date, 'due_date' => $date, 'customer_id' => $customerId, 'sales_rep_id' => $repId,
                     'site_id' => $from, 'account_id' => $shortAcct, 'ref_no' => $no, 'status' => 'open',
-                    'memo' => mb_substr('Shortage - ' . $ref . ($memo !== '' ? ' - ' . $memo : ''), 0, 255)], $sc, null, ['reason' => 'Shortage on ' . $ref]);
+                    'memo' => mb_substr('Shortage - ' . $ref . ($memo !== '' ? ' - ' . $memo : ''), 0, 255)], $sc, $docs['shortage'], ['reason' => $why ?? 'Shortage on ' . $ref]);
             }
 
             // 3. what came back: one transfer line per crate (it keeps its number and dates) and per item outside crates
@@ -306,14 +487,18 @@ final class TransferClosing
                         $line['expiry_date'] = $l['_exp'];
                     }
                 }
+                if ($old && ($lid = $lineOf($docs['transfer'], (int)$l['item_id'], (int)$l['crate_id']))) {
+                    $line = ['id' => $lid] + $line;
+                }
                 $tr[] = $line;
             }
             if ($tr) {
                 $transferId = Txn::save('inventory_transfer', ['txn_date' => $date, 'site_id' => $from, 'site2_id' => $to, 'ref_no' => $no, 'status' => 'open',
-                    'memo' => mb_substr($ref . ($memo !== '' ? ' - ' . $memo : ''), 0, 255)], $tr, null, ['reason' => $ref]);
-                // a crate moved back holds exactly what was typed as having come back
+                    'memo' => mb_substr($ref . ($memo !== '' ? ' - ' . $memo : ''), 0, 255)], $tr, $docs['transfer'], ['reason' => $why ?? $ref]);
+                // a crate moved back holds exactly what was typed as having come back (v15: a crate left as it was on an
+                // edited closing may have been sent out again since, and is not checked)
                 foreach ($lines as $l) {
-                    if ($l['crate_id'] && $l['transfer_qty'] > 0.00001) {
+                    if ($l['crate_id'] && $l['transfer_qty'] > 0.00001 && (!$old || isset($changed[(int)$l['crate_id']]))) {
                         $left = (float)DB::value('SELECT qty_left FROM crates WHERE id = :c', ['c' => $l['crate_id']]);
                         if (abs($left - $l['transfer_qty']) > self::EPS) {
                             fail('Crate ' . $l['crate_no'] . ' holds ' . qty($left) . ' ' . $l['unit'] . ' after its shrinkage and shortage, not the ' . qty($l['transfer_qty']) . ' typed. Show the balances again.');
@@ -329,9 +514,17 @@ final class TransferClosing
                 $tot['shrink_qty'] += $l['shrink_qty'];
                 $tot['shortage_qty'] += $l['shortage_qty'];
             }
+            // v15: editing, a document no longer needed is voided (it has nothing left on it)
+            if ($old) {
+                foreach (['transfer' => $transferId, 'shortage' => $shortId, 'shrink' => $shrinkId] as $k => $nowId) {
+                    if ($docs[$k] && !$nowId) {
+                        Txn::void($docs[$k], $why . ' (no ' . ['transfer' => 'stock came back', 'shortage' => 'shortage', 'shrink' => 'shrinkage'][$k] . ' any more)');
+                    }
+                }
+            }
             $shrinkAmount = $shrinkId ? r2(-(float)DB::value('SELECT COALESCE(SUM(total_cost),0) FROM inventory_movements WHERE txn_id = :t', ['t' => $shrinkId])) : 0.0;
-            $id = DB::insert('transfer_closings', [
-                'closing_no' => $no, 'closing_date' => $date, 'from_site_id' => $from, 'to_site_id' => $to, 'sales_rep_id' => $repId, 'customer_id' => $customerId,
+            $fields = [
+                'closing_date' => $date, 'to_site_id' => $to, 'sales_rep_id' => $repId, 'customer_id' => $customerId,
                 'shrink_account_id' => $shrinkAcct, 'shortage_account_id' => $shortAcct,
                 'transferred_by' => mb_substr(trim((string)($h['transferred_by'] ?? '')), 0, 80) ?: null,
                 'checked_by' => mb_substr(trim((string)($h['checked_by'] ?? '')), 0, 80) ?: null,
@@ -341,19 +534,43 @@ final class TransferClosing
                 'balance_qty' => round($tot['balance_qty'], 4), 'transfer_qty' => round($tot['transfer_qty'], 4),
                 'shrink_qty' => round($tot['shrink_qty'], 4), 'shortage_qty' => round($tot['shortage_qty'], 4),
                 'shrink_amount' => $shrinkAmount, 'shortage_amount' => $shortId ? r2((float)DB::value('SELECT total FROM transactions WHERE id = :t', ['t' => $shortId])) : 0.0,
-                'status' => 'posted', 'created_by' => Auth::id(),
-            ]);
+            ];
+            $summary = count($lines) . ' line(s), ' . qty($tot['transfer_qty']) . ' back, ' . qty($tot['shrink_qty']) . ' shrinkage, ' . qty($tot['shortage_qty']) . ' shortage';
+            if ($old) {
+                // v15: the same closing (its number, who recorded it), its lines as typed now
+                $id = (int)$old['id'];
+                DB::update('transfer_closings', $fields, 'id = :id', ['id' => $id]);
+                DB::run('DELETE FROM transfer_closing_lines WHERE closing_id = :c', ['c' => $id]);
+                $changes = [];
+                $names = DB::pairs('SELECT id, name FROM sites');
+                foreach (['closing_date' => 'Date', 'to_site_id' => 'Back to', 'transfer_qty' => 'Came back', 'shrink_qty' => 'Shrinkage', 'shortage_qty' => 'Shortage', 'shortage_amount' => 'Shortage amount', 'memo' => 'Remarks'] as $f => $label) {
+                    $a = (string)($old[$f] ?? '');
+                    $b = (string)($fields[$f] ?? '');
+                    if (in_array($f, ['transfer_qty', 'shrink_qty', 'shortage_qty', 'shortage_amount'], true) ? abs((float)$a - (float)$b) > 0.00005 : $a !== $b) {
+                        $changes[] = ['field' => $label, 'old' => $f === 'to_site_id' ? ($names[(int)$a] ?? $a) : $a, 'new' => $f === 'to_site_id' ? ($names[(int)$b] ?? $b) : $b];
+                    }
+                }
+            } else {
+                $id = DB::insert('transfer_closings', ['closing_no' => $no, 'from_site_id' => $from, 'status' => 'posted', 'created_by' => Auth::id()] + $fields);
+            }
             foreach ($lines as $l) {
                 DB::insert('transfer_closing_lines', ['closing_id' => $id] + array_filter($l, fn($k) => $k[0] !== '_', ARRAY_FILTER_USE_KEY));
             }
             self::$owner = [];
-            Audit::log('create', 'inv', 'transfer_closing', $id, $no, [
-                'page_key' => 'inv.transfer_closing', 'site_id' => $from, 'amount' => $shortId ? (float)DB::value('SELECT total FROM transactions WHERE id = :t', ['t' => $shortId]) : 0,
-                'reason' => 'Closing of ' . $sites[$from] . ' back to ' . $sites[$to] . ': ' . count($lines) . ' line(s), '
-                    . qty($tot['transfer_qty']) . ' back, ' . qty($tot['shrink_qty']) . ' shrinkage, ' . qty($tot['shortage_qty']) . ' shortage',
-            ]);
+            $amount = $shortId ? (float)DB::value('SELECT total FROM transactions WHERE id = :t', ['t' => $shortId]) : 0;
+            if ($old) {
+                Audit::log('update', 'inv', 'transfer_closing', $id, $no, [
+                    'page_key' => 'inv.transfer_closing', 'site_id' => $from, 'amount' => $amount, 'changes' => $changes,
+                    'reason' => (trim((string)($h['reason'] ?? '')) !== '' ? trim((string)$h['reason']) . '. ' : '') . 'Closing of ' . $sites[$from] . ' back to ' . $sites[$to] . ' now: ' . $summary,
+                ]);
+            } else {
+                Audit::log('create', 'inv', 'transfer_closing', $id, $no, [
+                    'page_key' => 'inv.transfer_closing', 'site_id' => $from, 'amount' => $amount,
+                    'reason' => 'Closing of ' . $sites[$from] . ' back to ' . $sites[$to] . ': ' . $summary,
+                ]);
+            }
             return $id;
-        });
+        }
     }
 
     /** Voids a closing: its transfer, shortage charge and shrinkage adjustment are voided together (newest first) */

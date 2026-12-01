@@ -147,6 +147,8 @@ if ($a === 'view' || $a === 'print') {
             // v3: what came back, on the POS printer crate by crate (the slip of the closing's transfer)
             . ($c['transfer_txn_id'] && Access::can('inv.transfers', 'print') ? ' ' . btn_link(url('inv.transfers', ['a' => 'receipt', 'id' => (int)$c['transfer_txn_id']]), 'Print POS Receipt', 'btn-outline-primary', 'receipt') : '')
             . ' ' . page_link($pageKey, ['a' => 'new', 'from_id' => $c['from_site_id'], 'to_id' => $c['to_site_id']], 'New closing', 'btn-outline-primary', 'plus-lg', 'create')
+            // v15: a posted closing is edited: its transfer, shrinkage adjustment and shortage charge follow
+            . ($c['status'] === 'posted' ? ' ' . page_link($pageKey, ['a' => 'edit', 'id' => $c['id']], 'Edit', 'btn-primary', 'pencil', 'edit') : '')
             . ' ' . btn_link(url($pageKey), 'All closings', 'btn-outline-secondary', 'list-ul')
             . ($c['status'] === 'posted' && Access::can($pageKey, 'delete') ? ' <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#tcVoid"><i class="bi bi-x-circle"></i> Void closing</button>' : '')]);
         $docs = tc_doc_links($c);
@@ -201,8 +203,25 @@ if ($a === 'view' || $a === 'print') {
     return;
 }
 
-// ------------------------------------------------------------------ new closing
-Access::require($pageKey, 'create');
+// ------------------------------------------------------------------ new closing (v15: or a closing edited)
+$editC = null;
+if ($a === 'edit') {
+    Access::require($pageKey, 'edit');
+    $editC = TransferClosing::load(gint('id') ?? pint('closing_id') ?? 0);
+    if (!$editC) {
+        flash('warning', 'Closing not found.');
+        redirect(url($pageKey));
+    }
+    if ($editC['status'] !== 'posted') {
+        flash('warning', 'A void closing cannot be edited.');
+        redirect(url($pageKey, ['a' => 'view', 'id' => $editC['id']]));
+    }
+    if (!Access::siteAllowed((int)$editC['from_site_id'])) {
+        Access::denyPage($pageKey, 'edit a closing of another site on');
+    }
+} else {
+    Access::require($pageKey, 'create');
+}
 $allSites = Lookup::sites();
 $siteTypes = DB::pairs('SELECT id, site_type FROM sites');
 $firstOf = function (array $types) use ($allSites, $siteTypes) {
@@ -213,14 +232,26 @@ $firstOf = function (array $types) use ($allSites, $siteTypes) {
     }
     return null;
 };
-$fromId = gint('from_id') ?: (is_post() ? pint('from_site_id') : null) ?: $firstOf(['van']) ?: (int)array_key_first($allSites);
-$toId = gint('to_id') ?: (is_post() ? pint('to_site_id') : null) ?: $firstOf(['warehouse']);
+$fromId = $editC ? (int)$editC['from_site_id'] : (gint('from_id') ?: (is_post() ? pint('from_site_id') : null) ?: $firstOf(['van']) ?: (int)array_key_first($allSites));
+$toId = gint('to_id') ?: (is_post() ? pint('to_site_id') : null) ?: ($editC ? (int)$editC['to_site_id'] : $firstOf(['warehouse']));
 if ($toId === $fromId) {
     $toId = null;
 }
-$date = gdate('date', '') ?: (is_post() ? (string)(pdate('closing_date') ?: today()) : today());
+$date = gdate('date', '') ?: (is_post() ? (string)(pdate('closing_date') ?: today()) : ($editC ? (string)$editC['closing_date'] : today()));
 
-handle_post(function () use ($pageKey) {
+handle_post(function () use ($pageKey, $editC) {
+    if ($editC) {
+        Access::require($pageKey, 'edit');
+        $id = TransferClosing::save([
+            'closing_date' => pdate('closing_date') ?: '', 'from_site_id' => (int)$editC['from_site_id'], 'to_site_id' => pint('to_site_id'),
+            'sales_rep_id' => pint('sales_rep_id'), 'customer_id' => pint('customer_id'), 'shrink_account_id' => pint('shrink_account_id'),
+            'shortage_account_id' => pint('shortage_account_id'), 'transferred_by' => (string)p('transferred_by'), 'checked_by' => (string)p('checked_by'),
+            'received_by' => (string)p('received_by'), 'memo' => (string)p('memo'), 'reason' => (string)p('reason'),
+        ], array_values((array)($_POST['rows'] ?? [])), (int)$editC['id']);
+        $c = TransferClosing::load($id);
+        flash('success', 'Closing ' . $c['closing_no'] . ' updated: ' . implode(', ', array_map('strip_tags', tc_doc_links($c))) . '.');
+        redirect(url($pageKey, ['a' => 'view', 'id' => $id]));
+    }
     Access::require($pageKey, 'create');
     $id = TransferClosing::save([
         'closing_date' => pdate('closing_date') ?: '', 'from_site_id' => pint('from_site_id'), 'to_site_id' => pint('to_site_id'),
@@ -242,13 +273,25 @@ foreach ($repRows as $r) {
     $repCustomer[(int)$r['id']] = (int)$r['customer_id'];
     $repName[(int)$r['id']] = (string)$r['name'];
 }
-$repId = is_post() ? (pint('sales_rep_id') ?: null) : (isset($siteRep[$fromId]) ? (int)$siteRep[$fromId] : null);
-$customerId = is_post() ? (pint('customer_id') ?: null) : ($repId ? ($repCustomer[$repId] ?? null) : null);
-$rows = $fromId && Access::siteAllowed($fromId) ? TransferClosing::balances($fromId) : [];
+$repId = is_post() ? (pint('sales_rep_id') ?: null) : ($editC ? ((int)$editC['sales_rep_id'] ?: null) : (isset($siteRep[$fromId]) ? (int)$siteRep[$fromId] : null));
+$customerId = is_post() ? (pint('customer_id') ?: null) : ($editC ? ((int)$editC['customer_id'] ?: null) : ($repId ? ($repCustomer[$repId] ?? null) : null));
+// v15: editing, the balance is what the site held before this closing, each closed line as it was typed
+$rows = $fromId && Access::siteAllowed($fromId) ? ($editC ? TransferClosing::balancesFor($fromId, (int)$editC['id']) : TransferClosing::balances($fromId)) : [];
 $postedRows = [];
 foreach ((array)($_POST['rows'] ?? []) as $pr) {
     $postedRows[(int)($pr['item_id'] ?? 0) . ':' . (int)($pr['crate_id'] ?? 0)] = $pr;
 }
+$fqv = fn($v) => abs((float)$v) < 0.00005 ? '' : rtrim(rtrim(number_format((float)$v, 4, '.', ''), '0'), '.');
+if ($editC && !is_post()) {
+    foreach ($rows as $r) {
+        if (!empty($r['closed'])) {
+            $postedRows[$r['item_id'] . ':' . $r['crate_id']] = ['use' => 1, 'transfer' => $fqv($r['closed']['transfer']) ?: '0', 'shrink' => $fqv($r['closed']['shrink']),
+                'shortage' => $fqv($r['closed']['shortage']), 'note' => $r['closed']['note'], 'uom_id' => 0];
+        }
+    }
+}
+// a value of the closing edited (or as sent back), else the default of a new closing
+$cv = fn(string $k, $default = null) => is_post() ? p($k) : ($editC ? ($editC[$k] ?? '') : $default);
 $costs = Access::viewCosts();
 $unitCost = [];
 foreach (array_unique(array_column($rows, 'item_id')) as $iid) {
@@ -258,35 +301,47 @@ $people = DB::column("SELECT full_name FROM users WHERE status = 'active' AND is
 $me = (string)(Auth::user()['full_name'] ?? '');
 $fq = fn($v) => rtrim(rtrim(number_format((float)$v, 4, '.', ''), '0'), '.');
 
-layout_start('Inventory Transfer Closing', ['actions' => btn_link(url($pageKey), 'All closings', 'btn-outline-secondary', 'list-ul')
-    . ' ' . page_link('inv.shortages', [], 'Shortage Charges', 'btn-outline-secondary', 'person-exclamation')]);
+layout_start($editC ? 'Edit Inventory Transfer Closing ' . $editC['closing_no'] : 'Inventory Transfer Closing', ['actions' => $editC
+    ? btn_link(url($pageKey, ['a' => 'view', 'id' => $editC['id']]), 'Cancel', 'btn-outline-secondary')
+    : btn_link(url($pageKey), 'All closings', 'btn-outline-secondary', 'list-ul') . ' ' . page_link('inv.shortages', [], 'Shortage Charges', 'btn-outline-secondary', 'person-exclamation')]);
 ?>
-<form method="get" class="filter-bar mb-3 tc-go"><input type="hidden" name="p" value="<?= h($pageKey) ?>"><input type="hidden" name="a" value="new">
+<?php if ($editC): $tcDocs = tc_doc_links($editC); ?>
+<div class="ds-editnote"><i class="bi bi-pencil-square" aria-hidden="true"></i><p><strong>Editing <?= h($editC['closing_no']) ?>.</strong>
+  The ticked lines are the lines it closed, each with the balance it closed; the others are what <?= h($editC['from_name']) ?> holds now and stay there unless ticked.
+  Saving records its <?= $tcDocs ? implode(', ', $tcDocs) : 'documents' ?> again with what is typed below (a document no longer needed is voided, one newly needed is made).
+  Lines left as they are keep what happened to their crates since.</p></div>
+<?php endif; ?>
+<form method="get" class="filter-bar mb-3 tc-go"><input type="hidden" name="p" value="<?= h($pageKey) ?>"><input type="hidden" name="a" value="<?= $editC ? 'edit' : 'new' ?>"><?php if ($editC): ?><input type="hidden" name="id" value="<?= (int)$editC['id'] ?>"><?php endif; ?>
   <div class="row g-2 align-items-end">
+    <?php if ($editC): ?>
+    <div class="col-md-4"><label class="form-label" for="tcFromFixed">From (van, outlet or other site)</label><input class="form-control form-control-sm" id="tcFromFixed" value="<?= h($editC['from_name']) ?>" readonly title="The site closed does not change: void the closing to close another site"></div>
+    <?php else: ?>
     <?= select_field('from_id', 'From (van, outlet or other site)', $allSites, $fromId, ['class' => 'col-md-4', 'no_add' => true, 'extra' => 'id="tcFrom"']) ?>
+    <?php endif; ?>
     <?= select_field('to_id', 'To (warehouse or cold storage)', $allSites, $toId, ['blank' => '— choose —', 'class' => 'col-md-4', 'no_add' => true]) ?>
     <?= input_field('date', 'Closing date', $date, ['type' => 'date', 'class' => 'col-6 col-md-2']) ?>
     <div class="col-6 col-md-2"><button class="btn btn-sm btn-outline-primary w-100"><i class="bi bi-arrow-repeat"></i> Show balances</button></div>
   </div>
 </form>
 
-<form method="post" id="tcForm" class="tc-form" data-costs="<?= $costs ? 1 : 0 ?>"><?= csrf_field() ?>
+<form method="post" id="tcForm" class="tc-form" data-costs="<?= $costs ? 1 : 0 ?>"><?= csrf_field() ?><?php if ($editC): ?><input type="hidden" name="closing_id" value="<?= (int)$editC['id'] ?>"><?php endif; ?>
 <input type="hidden" name="from_site_id" value="<?= (int)$fromId ?>"><input type="hidden" name="to_site_id" value="<?= (int)$toId ?>"><input type="hidden" name="closing_date" value="<?= h($date) ?>">
 <div class="card mb-3"><div class="card-body"><div class="row g-2 align-items-end">
   <?= select_field('sales_rep_id', 'Van salesman, sales rep or cashier', SalesReps::pickers(), $repId, ['blank' => '— none —', 'class' => 'col-md-4', 'no_add' => true, 'extra' => 'id="tcRep" data-combo' . QuickAdd::attr('rep')]) ?>
   <?= select_field('customer_id', 'Shortage charged to (cashier, sales rep or customer)', SalesReps::labelCustomers(Lookup::customers(false)), $customerId, ['blank' => '— choose when there is a shortage —', 'class' => 'col-md-4', 'no_add' => true, 'extra' => 'id="tcCust" data-combo']) ?>
-  <?= select_field('shortage_account_id', 'Shortage receivable GL account', Accts::ofType(['Accounts Receivable', 'Other Current Asset']), fv('shortage_account_id', null, Accts::get('shortage_receivable')), ['class' => 'col-md-4', 'no_add' => true]) ?>
-  <?= select_field('shrink_account_id', 'Shrinkage adjustment GL account', Accts::all(), fv('shrink_account_id', null, Accts::get('inventory_adjustment')), ['class' => 'col-md-4', 'no_add' => true]) ?>
-  <?= input_field('transferred_by', 'Transferred by', fv('transferred_by', null, $repId ? ($repName[$repId] ?? '') : ''), ['class' => 'col-md-4 col-lg-2', 'extra' => 'list="tcPeople" id="tcBy"']) ?>
-  <?= input_field('checked_by', 'Checked by', fv('checked_by'), ['class' => 'col-md-4 col-lg-2', 'extra' => 'list="tcPeople"']) ?>
-  <?= input_field('received_by', 'Received by', fv('received_by', null, $me), ['class' => 'col-md-4 col-lg-2', 'extra' => 'list="tcPeople"']) ?>
-  <?= input_field('memo', 'Remarks', fv('memo'), ['class' => 'col-md-8 col-lg-6', 'extra' => 'maxlength="255"']) ?>
+  <?= select_field('shortage_account_id', 'Shortage receivable GL account', Accts::ofType(['Accounts Receivable', 'Other Current Asset']), $cv('shortage_account_id', Accts::get('shortage_receivable')), ['class' => 'col-md-4', 'no_add' => true]) ?>
+  <?= select_field('shrink_account_id', 'Shrinkage adjustment GL account', Accts::all(), $cv('shrink_account_id', Accts::get('inventory_adjustment')), ['class' => 'col-md-4', 'no_add' => true]) ?>
+  <?= input_field('transferred_by', 'Transferred by', $cv('transferred_by', $repId ? ($repName[$repId] ?? '') : ''), ['class' => 'col-md-4 col-lg-2', 'extra' => 'list="tcPeople" id="tcBy"']) ?>
+  <?= input_field('checked_by', 'Checked by', $cv('checked_by', ''), ['class' => 'col-md-4 col-lg-2', 'extra' => 'list="tcPeople"']) ?>
+  <?= input_field('received_by', 'Received by', $cv('received_by', $me), ['class' => 'col-md-4 col-lg-2', 'extra' => 'list="tcPeople"']) ?>
+  <?= input_field('memo', 'Remarks', $cv('memo', ''), ['class' => 'col-md-8 col-lg-6', 'extra' => 'maxlength="255"']) ?>
+  <?php if ($editC): ?><?= input_field('reason', 'Reason for the change', is_post() ? p('reason') : '', ['class' => 'col-12', 'extra' => 'maxlength="200" placeholder="Recorded in the audit trail"']) ?><?php endif; ?>
   <datalist id="tcPeople"><?php foreach ($people as $pn): ?><option value="<?= h($pn) ?>"><?php endforeach; ?><?php foreach ($repName as $pn): ?><option value="<?= h($pn) ?>"><?php endforeach; ?></datalist>
 </div></div></div>
 
 <div class="card mb-3 tc-card">
   <div class="card-header tc-head">
-    <div><strong>Balance of <?= h($allSites[$fromId] ?? 'the site') ?></strong> <span class="small text-muted">what the site holds now, one line per crate</span></div>
+    <div><strong>Balance of <?= h($allSites[$fromId] ?? 'the site') ?></strong> <span class="small text-muted"><?= $editC ? 'the lines of ' . h($editC['closing_no']) . ' as they closed, then what the site holds now; one line per crate' : 'what the site holds now, one line per crate' ?></span></div>
     <div class="tc-tools">
       <div class="live-search tc-find"><i class="bi bi-search"></i><input class="form-control form-control-sm" type="search" id="tcFind" placeholder="Find an item or crate" autocomplete="off" aria-label="Find an item or crate"></div>
       <button type="button" class="btn btn-sm btn-outline-secondary" data-tc-all="back" title="Everything ticked came back as listed"><i class="bi bi-check2-all"></i> All came back</button>
@@ -302,7 +357,8 @@ layout_start('Inventory Transfer Closing', ['actions' => btn_link(url($pageKey),
         $key = $r['item_id'] . ':' . $r['crate_id'];
         $pr = $postedRows[$key] ?? null;
         $neg = (float)$r['balance'] < -0.00001;
-        $use = $pr ? !empty($pr['use']) : !$neg;
+        // v15: editing, only the lines of the closing start ticked (stock that came in since stays at the site)
+        $use = $pr ? !empty($pr['use']) : ($editC ? false : !$neg);
         $factor = 1.0;
         $uomId = $pr ? (int)($pr['uom_id'] ?? 0) : 0;
         foreach ($r['units'] as $u) {
@@ -353,10 +409,16 @@ layout_start('Inventory Transfer Closing', ['actions' => btn_link(url($pageKey),
   (adjusted to the shrinkage account at average cost) or <strong>shortage</strong> (charged at cost to the person above, collected through Receive Payments, never counted as a sale), or part of each.
   Lines not ticked stay at the site.</p>
 <div class="form-actions">
+  <?php if ($editC): ?>
+  <?php if ($rows): ?><button class="btn btn-primary" name="save" value="1"><i class="bi bi-check-lg"></i> Save changes</button><?php endif; ?>
+  <a class="btn btn-outline-secondary" href="<?= h(url($pageKey, ['a' => 'edit', 'id' => $editC['id']])) ?>"><i class="bi bi-arrow-counterclockwise"></i> Reset</a>
+  <a class="btn btn-outline-secondary" href="<?= h(url($pageKey, ['a' => 'view', 'id' => $editC['id']])) ?>">Cancel</a>
+  <?php else: ?>
   <?php if ($rows): ?><button class="btn btn-primary" name="save" value="1"><i class="bi bi-check-lg"></i> Save closing</button>
   <button class="btn btn-outline-primary" name="save_new" value="1"><i class="bi bi-plus-lg"></i> Save &amp; New</button><?php endif; ?>
   <a class="btn btn-outline-secondary" href="<?= h(url($pageKey, ['a' => 'new', 'from_id' => $fromId, 'to_id' => $toId, 'date' => $date])) ?>"><i class="bi bi-arrow-counterclockwise"></i> Reset</a>
   <a class="btn btn-outline-secondary" href="<?= h(url($pageKey)) ?>">Close</a>
+  <?php endif; ?>
 </div>
 </form>
 <script>
