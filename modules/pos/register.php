@@ -95,7 +95,7 @@ if ($a === 'receipt') {
       <hr class="my-1">
       <table class="w-100">
       <?php foreach ($lines as $l): ?>
-        <tr><td colspan="2"><?= h($l['description']) ?></td></tr>
+        <tr><td colspan="2"><?= h(Receipt::itemLabel($l)) ?></td></tr>
         <tr><td>&nbsp; <?= line_qty_tip($l, $crateTips) ?> x <?= line_rate($l, false) ?><?= line_discount($l) !== '' ? ' less ' . line_discount($l) : '' ?></td><td class="text-end"><?= money($l['amount']) ?></td></tr>
       <?php endforeach; ?>
       </table>

@@ -137,7 +137,20 @@ The system serves any number of companies. Each has its **own database**, so no 
 
 The User's Manual (Help button on every page) has a chapter on all of this: **8. Distribution and Crates**.
 
-### Updating from the previous version (v19)
+### Updating from the previous version (v20)
+
+No database update: copy the new program files over the old ones (back up first). The new choice is kept with the other settings, so nothing changes in the tables (MySQL 5.5 as before). If you are coming from v15 or earlier, run the v16 database update below too.
+
+What is new:
+
+- **POS receipts: Receipt printing.** System Administration > Company, Security & Closing Date > POS receipt wording has a new choice, **Receipt printing**:
+  - **Display name, price and amount** (the standard, as before): each item of a POS sale, charge or return is printed by its display name (*Whole Chicken, Fresh Chilled, Bag*), with its quantity, price and amount under it.
+  - **Item code, price and amount**: each item is printed by its item code (*WCK-FC*) instead, with the same quantity, price and amount, for a shorter receipt.
+
+  It applies to the receipt on the screen, to the paper printed from it, to reprints from POS Receipts, Returns & Voids and to the Bluetooth roll printer (its Test print shows sample codes too). An item group shown as one line is named by the group's display name or code; a line without an item keeps its description. The change is recorded in the audit trail by its wording.
+- The User's Manual: Receipt printing under POS receipt wording (System Administration chapter) and under The receipt (Point of Sale chapter).
+
+### Updating from v19
 
 No database update: copy the new program files over the old ones (back up first). Nothing changes in the tables (MySQL 5.5 as before). If you are coming from v15 or earlier, run the v16 database update below too.
 

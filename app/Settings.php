@@ -51,6 +51,8 @@ final class Settings
         'pos_receipt_title_payment' => 'ACKNOWLEDGEMENT RECEIPT',
         'pos_receipt_footer'        => "Thank you for shopping!\nThis serves as your official receipt.",
         'pos_receipt_show_customer' => '1',
+        // v20: each item on a POS receipt is printed by its display name or by its item code (with its price and amount)
+        'pos_receipt_item_label'    => 'name',
         // v10: Check is a payment option of the POS Register (marker of the 2027_05_17 migration)
         'pos_check_tender'          => '1',
         // v14: the ready-made U/M set Kilos and sacks is in (marker of the 2027_06_28 migration)

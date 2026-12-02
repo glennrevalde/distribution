@@ -18,6 +18,34 @@ declare(strict_types=1);
 final class Receipt
 {
     /** Paper widths offered, in characters per line */
+    /** v20: how each item is named on a POS receipt (System Administration > Company ... > POS receipt wording) */
+    public const ITEM_LABELS = [
+        'name' => 'Display name, price and amount',
+        'code' => 'Item code, price and amount',
+    ];
+
+    /**
+     * v20: the name printed for a line of a POS receipt: the item's display name (as recorded on the line when it was
+     * sold) or its item code, as Receipt printing is set. A line without an item keeps its description.
+     */
+    public static function itemLabel(array $l): string
+    {
+        $desc = trim((string)($l['description'] ?? ''));
+        if (empty($l['item_id'])) {
+            return $desc;
+        }
+        if (Settings::get('pos_receipt_item_label', 'name') === 'code') {
+            $code = trim((string)($l['item_code'] ?? ''));
+            return $code !== '' ? $code : ($desc !== '' ? $desc : trim((string)($l['item_name'] ?? '')));
+        }
+        // an item group shown as one line is named by the group itself
+        $name = trim((string)($l['item_name'] ?? ''));
+        if (!empty($l['_group']) && $name !== '') {
+            return $name;
+        }
+        return $desc !== '' ? $desc : $name;
+    }
+
     public const WIDTHS = [
         '32' => '58 mm roll (32 characters per line)',
         '42' => '80 mm roll, small type (42 characters per line)',
@@ -89,7 +117,8 @@ final class Receipt
         $o[] = ['op' => 'rule'];
 
         foreach ($lines as $l) {
-            foreach (self::wrap((string)$l['description'], $w) as $part) {
+            // v20: the item by its display name or its item code (Receipt printing), then its quantity, price and amount
+            foreach (self::wrap(self::itemLabel($l), $w) as $part) {
                 $o[] = ['op' => 'text', 'text' => $part];
             }
             // v19: the kilos and the unit price ("71.74 kg x 160.00"), not the crates they came from
@@ -210,9 +239,11 @@ final class Receipt
         $o[] = ['op' => 'text', 'text' => 'TEST PRINT', 'align' => 'center', 'bold' => 1];
         $o[] = ['op' => 'text', 'text' => 'Date: ' . fdatetime(date('Y-m-d H:i:s'))];
         $o[] = ['op' => 'rule'];
-        $o[] = ['op' => 'text', 'text' => 'Sample item, long name to show the wrap'];
+        // v20: the sample items are named as Receipt printing is set
+        $byCode = Settings::get('pos_receipt_item_label', 'name') === 'code';
+        $o[] = ['op' => 'text', 'text' => $byCode ? 'SAMPLE-001' : 'Sample item, long name to show the wrap'];
         $o[] = ['op' => 'cols', 'left' => '  2 x 125.00', 'right' => '250.00'];
-        $o[] = ['op' => 'text', 'text' => 'Another sample item'];
+        $o[] = ['op' => 'text', 'text' => $byCode ? 'SAMPLE-002' : 'Another sample item'];
         $o[] = ['op' => 'cols', 'left' => '  1 x 99.00 less 10.00%', 'right' => '89.10'];
         $o[] = ['op' => 'rule'];
         $o[] = ['op' => 'cols', 'left' => 'TOTAL', 'right' => '339.10', 'bold' => 1];

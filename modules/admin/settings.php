@@ -44,6 +44,8 @@ $groups = [
         'pos_receipt_title_payment' => ['Receipt title for payments on account', 'text'],
         'pos_receipt_footer'        => ['Text at the bottom of the receipt (one line of text per line)', 'textarea'],
         'pos_receipt_show_customer' => ['Print "Walk-in customer" when the sale has no customer name', 'bool'],
+        // v20: each item printed by its display name or its item code
+        'pos_receipt_item_label'    => ['Receipt printing', 'select'],
     ],
     'Bluetooth receipt printer' => [
         'bt_printer_enabled'   => ['Offer a Bluetooth printer on every receipt', 'bool'],
@@ -56,7 +58,7 @@ $groups = [
 ];
 
 // choices of the 'select' settings
-$choices = ['bt_printer_width' => Receipt::WIDTHS, 'auto_recost_scope' => Recost::SCOPES];
+$choices = ['bt_printer_width' => Receipt::WIDTHS, 'auto_recost_scope' => Recost::SCOPES, 'pos_receipt_item_label' => Receipt::ITEM_LABELS];
 
 handle_post(function () use ($groups, $pageKey, $choices) {
     Access::require($pageKey, 'edit');
@@ -109,7 +111,10 @@ handle_post(function () use ($groups, $pageKey, $choices) {
             }
             if ((string)($old[$k] ?? '') !== $v) {
                 Settings::set($k, $v);
-                $changes[] = ['field' => $label, 'old' => $old[$k] ?? '', 'new' => $v];
+                // v20: a choice is recorded by its wording ("Item code, price and amount"), not its key
+                $changes[] = $type === 'select'
+                    ? ['field' => $label, 'old' => $choices[$k][$old[$k] ?? ''] ?? ($old[$k] ?? ''), 'new' => $choices[$k][$v] ?? $v]
+                    : ['field' => $label, 'old' => $old[$k] ?? '', 'new' => $v];
                 if ($k === 'closing_date') {
                     Audit::log('closing_date_change', 'admin', 'settings', null, 'Closing date', [
                         'changes' => [['field' => 'closing_date', 'old' => $old[$k] ?? '', 'new' => $v]], 'reason' => p('reason') ?: null, 'page_key' => $pageKey,
@@ -202,6 +207,7 @@ layout_start('Company, Security & Closing Date', ['js' => ['js/btprint.js']]);
       <div class="col-12 small text-muted">Users without the "closed-period changes" permission cannot record, change, void or delete transactions dated on or before this date. Every change of the closing date is recorded in the audit trail.</div>
     <?php elseif ($title === 'POS receipt wording'): ?>
       <div class="col-12 small text-muted">This is the wording printed on POS receipts. A title left blank goes back to the standard wording. The customer's name is printed under the date whenever the sale has one.</div>
+      <div class="col-12 small text-muted"><strong>Receipt printing</strong> names each item of a POS receipt, on the screen, on paper and on a Bluetooth printer: by its <strong>display name</strong> or by its <strong>item code</strong>, with the quantity, the price and the amount under it.</div>
     <?php elseif ($title === 'Bluetooth receipt printer'): ?>
       <div class="col-12">
         <div class="small text-muted">A receipt can be sent straight from the browser to a small Bluetooth roll printer, such as the
