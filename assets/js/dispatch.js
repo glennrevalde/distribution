@@ -76,7 +76,14 @@
         const q = num(d.on_hand) + back;
         const unit = d.unit || (units[id] && units[id].base) || '';
         T.figure(out, q, unit);
-        T.set(out, d.detail || [], 'At ' + siteName(tr));
+        // v19: editing a dispatch, the figure counts back what this dispatch sends now; the Inventory Center shows
+        // the site without it, so the tooltip says both
+        let lines = (d.detail || []).slice();
+        if (back > 0.00005) {
+          lines = ['With the ' + T.fig(back, unit) + ' ' + unit + ' this dispatch sends now',
+            'Without it (as the Inventory Center shows): ' + T.fig(num(d.on_hand), unit) + ' ' + unit].concat(lines);
+        }
+        T.set(out, lines, 'At ' + siteName(tr));
       }).catch(() => {});
   };
 
@@ -98,6 +105,10 @@
       lines = list.slice(0, 12).map((c) => (c.no ? c.no : '#') + ': ' + T.fig(c.qty, base) + ' ' + base + (c.fig ? ' (dispatch ' + c.fig + ')' : ''));
       if (list.length > 12) lines.push('and ' + (list.length - 12) + ' more');
       if (packing && hid(tr, 'pack-lot') && hid(tr, 'pack-lot').dataset.label) lines.push('From: ' + hid(tr, 'pack-lot').dataset.label);
+      // v19: with loose kilos of the date groups sent on the same line
+      const sub = subOf(tr);
+      const looseQ = !packing && sub && !sub.hidden ? r4(Array.prototype.reduce.call(sub.querySelectorAll('.tr-lot-qty'), (a, i) => a + num(i.value), 0)) : 0;
+      if (looseQ > 0) { title = 'In ' + list.length + ' ' + (list.length === 1 ? one : many) + ' and loose'; lines.push('Loose: ' + T.fig(looseQ, base) + ' ' + base); }
     } else if (info) {
       lines = T.units(num(q.value), info);
     }
@@ -137,64 +148,112 @@
   };
 
   // ------------------------------------------------------------------ date groups (items with production and expiry dates)
+  /** v19: what the item's container is called: cw(tr, 1) "crate", cw(tr, 2) "crates", cw(tr, 2, true) "Crates" (or sacks) */
+  const cw = (tr, n, cap) => { const info = units[itemOf(tr)] || {}; const w = n === 1 ? (info.one || 'Crate') : (info.many || 'Crates'); return cap ? w : w.toLowerCase(); };
+  /** v19: the kilos of the crates chosen on a line sent as kept (not filled from loose stock) */
+  const crateSum = (tr) => {
+    const conv = tr.querySelector('.ds-conv');
+    if (conv && conv.value === 'pack') return 0;
+    const h = hid(tr, 'tr-crates');
+    return h ? r4(parseC(h.value).reduce((a, c) => a + num(c.qty), 0)) : 0;
+  };
   const lotTotal = (tr) => {
     const sub = subOf(tr);
     if (!sub || sub.hidden) return;
     let sum = 0;
     sub.querySelectorAll('.tr-lot-qty').forEach((inp) => {
-      const v = num(inp.value), max = num(inp.dataset.max);
+      const v = num(inp.value), max = num(inp.dataset.max), inC = num(inp.dataset.crated);
       sum += v;
       const over = v > max + 0.00005;
       inp.classList.toggle('is-invalid', over);
-      inp.title = over ? 'Only ' + T.fig(max, '') + ' with these dates at ' + siteName(tr) : '';
+      // v19: of a group partly in crates, only the loose kilos are typed here; its crates go with Crates
+      inp.title = over ? 'Only ' + T.fig(max, '') + (inp.dataset.crated !== undefined ? ' loose' : '') + ' with these dates at ' + siteName(tr)
+        + (inC > 0.00005 ? '; ' + T.fig(inC, '') + ' more are in ' + inp.dataset.crates + ' ' + cw(tr, num(inp.dataset.crates)) + ': press ' + cw(tr, 2, true) + ' on the line to send them whole' : '') : '';
     });
+    // v19: the line sends its crates and these loose kilos together
     const q = tr.querySelector('.tr-qty');
-    q.value = sum > 0 ? String(r4(sum)) : '';
+    const all = r4(sum + crateSum(tr));
+    q.value = all > 0 ? String(all) : '';
+    // v19: the line's note follows the crates chosen
+    const cell = tr.querySelector('.tr-lotsum');
+    if (cell && tr._lotGroups && tr._lotGroups.site === siteOf(tr) && tr._lotGroups.id === itemOf(tr)) cell.innerHTML = lotSummary(tr._lotGroups.list, tr);
     paintQty(tr);
   };
   const lotSummary = (groups, tr) => {
-    if (!groups.length) return '<span class="text-muted small">' + (crates[itemOf(tr)] ? 'No loose stock at ' + esc(siteName(tr)) + ': send its crates' : 'No stock at ' + esc(siteName(tr))) + '</span>';
+    const isC = !!crates[itemOf(tr)];
+    if (!groups.length) return '<span class="text-muted small">' + (isC ? 'No loose stock at ' + esc(siteName(tr)) + ': send its crates' : 'No stock at ' + esc(siteName(tr))) + '</span>';
     const dates = groups.filter((g) => g.prod || g.exp).length;
-    return '<span class="small">' + groups.length + ' date group' + (groups.length === 1 ? '' : 's') + (dates < groups.length ? ' (one without dates)' : '') + '</span><span class="tr-lotsum-hint small text-muted">Type the quantities below</span>';
+    // v19: what is in crates, so the date groups add up to the stock of the site
+    const inC = groups.reduce((a, g) => a + num(g.crated), 0), nC = groups.reduce((a, g) => a + num(g.crates), 0);
+    const unit = (units[itemOf(tr)] && units[itemOf(tr)].base) || '';
+    const back = num(cfg.own && cfg.own[siteOf(tr)] && cfg.own[siteOf(tr)][itemOf(tr)]);
+    return '<span class="small">' + groups.length + ' date group' + (groups.length === 1 ? '' : 's') + (dates < groups.length ? ' (one without dates)' : '') + '</span>'
+      + (isC && inC > 0.00005 ? '<span class="tr-lotsum-crates small">' + esc(T.fig(r4(inC), unit)) + ' ' + esc(unit) + ' of it in ' + nC + ' ' + esc(cw(tr, nC))
+        + (crateSum(tr) > 0.00005 ? (Math.abs(crateSum(tr) - inC) < 0.00005 ? ', all chosen with ' + esc(cw(tr, 2, true)) : ', ' + esc(T.fig(crateSum(tr), unit)) + ' ' + esc(unit) + ' of them chosen') : ': press ' + esc(cw(tr, 2, true)) + ' to send them') + '</span>' : '')
+      + (back > 0.00005 ? '<span class="tr-lotsum-hint small text-muted">On hand counts the ' + esc(T.fig(back, unit)) + ' ' + esc(unit) + ' this dispatch sends now</span>' : '')
+      + '<span class="tr-lotsum-hint small text-muted">' + (isC ? 'Type the loose quantities below' : 'Type the quantities below') + '</span>';
   };
-  const lotTable = (tr, groups, keep) => {
-    const n = nameOf(tr);
-    if (!groups.length) return '<div class="tr-lot-empty">' + (crates[itemOf(tr)] ? 'No loose stock of this item at ' + esc(siteName(tr)) + ': it is all in crates. Press <strong>Crates</strong> on the line to send them whole, or choose another site.' : 'No stock of this item at ' + esc(siteName(tr)) + '.') + '</div>';
-    return '<table class="table table-sm mb-0 tr-lot-table"><thead><tr><th>Expiry date</th><th>Production date</th><th>Status</th><th class="num">On hand</th><th class="num">Qty to dispatch</th></tr></thead><tbody>'
+  const lotTable = (tr, groups, keep, ids) => {
+    const n = nameOf(tr), isC = !!crates[itemOf(tr)];
+    ids = ids || {};
+    // a group typed before that has nothing left now stays listed, so what was typed is not lost (as on the server)
+    Object.keys(keep).forEach((k) => {
+      if (num(keep[k]) > 0 && !groups.some((g) => g.key === k)) {
+        const p = k.split('|');
+        groups = groups.concat([{ key: k, prod: p[0] || null, exp: p[1] || null, qty: 0, loose: 0, crated: 0, crates: 0, status: 'ok', days: 0 }]);
+      }
+    });
+    if (!groups.length) return '<div class="tr-lot-empty">' + (isC ? 'No loose stock of this item at ' + esc(siteName(tr)) + ': it is all in crates. Press <strong>Crates</strong> on the line to send them whole, or choose another site.' : 'No stock of this item at ' + esc(siteName(tr)) + '.') + '</div>';
+    // v19: for an item kept in crates, each group with all its stock (as the Inventory Center counts it), what its
+    // crates hold and what is loose; the quantity typed is loose kilos (its crates are sent with Crates)
+    return '<table class="table table-sm mb-0 tr-lot-table' + (isC ? ' has-crates' : '') + '"><thead><tr><th>Expiry date</th><th>Production date</th><th>Status</th><th class="num">On hand</th>'
+      + (isC ? '<th class="num">In ' + esc(cw(tr, 2)) + '</th><th class="num">Loose</th>' : '') + '<th class="num">Qty to dispatch</th></tr></thead><tbody>'
       + groups.map((g) => {
         const st = !g.prod && !g.exp ? 'No dates' : (g.status === 'expired' ? 'Expired ' + Math.abs(g.days) + ' day(s) ago' : 'Expires in ' + g.days + ' day(s)');
         const cls = g.status === 'expired' ? 'lot-expired-row' : (g.status === 'expiring' ? 'lot-expiring-row' : '');
-        return '<tr class="' + cls + '"><td data-label="Expiry date">' + fdate(g.exp) + '</td><td data-label="Production date">' + fdate(g.prod) + '</td><td data-label="Status" class="small">' + esc(st) + '</td>'
+        const loose = isC && g.loose !== undefined ? num(g.loose) : num(g.qty);
+        const inC = isC ? num(g.crated) : 0, nC = isC ? num(g.crates) : 0;
+        const val = keep[g.key] || '';
+        return '<tr class="' + cls + (isC && loose <= 0.00005 ? ' is-crated' : '') + '"><td data-label="Expiry date">' + fdate(g.exp) + '</td><td data-label="Production date">' + fdate(g.prod) + '</td><td data-label="Status" class="small">' + esc(st) + '</td>'
           + '<td data-label="On hand" class="num tr-lot-have">' + esc(T.fig(g.qty, '')) + '</td>'
-          + '<td data-label="Qty to dispatch"><input class="form-control form-control-sm text-end tr-lot-qty" name="' + esc(n + '[lots][' + g.key + ']') + '" value="' + esc(keep[g.key] || '') + '" data-max="' + g.qty + '" inputmode="decimal" placeholder="0" aria-label="Quantity to dispatch"></td></tr>';
+          + (isC ? '<td data-label="In ' + esc(cw(tr, 2)) + '" class="num tr-lot-crated">' + (inC > 0.00005 ? '<span>' + esc(T.fig(inC, '')) + '<small>' + nC + ' ' + esc(cw(tr, nC)) + '</small></span>' : '<span class="text-muted">0</span>') + '</td>'
+            + '<td data-label="Loose" class="num tr-lot-loose">' + esc(T.fig(loose, '')) + '</td>' : '')
+          + '<td data-label="Qty to dispatch"><input class="form-control form-control-sm text-end tr-lot-qty" name="' + esc(n + '[lots][' + g.key + ']') + '" value="' + esc(val) + '" data-max="' + loose + '"'
+          + (isC ? ' data-crated="' + inC + '" data-crates="' + nC + '"' : '')
+          + (isC && loose <= 0.00005 && !val ? ' disabled placeholder="In ' + esc(cw(tr, 2)) + '"' : ' placeholder="0"') + ' inputmode="decimal" aria-label="Quantity to dispatch">'
+          + (ids[g.key] ? '<input type="hidden" name="' + esc(n + '[lot_ids][' + g.key + ']') + '" value="' + esc(ids[g.key]) + '">' : '') + '</td></tr>';
       }).join('') + '</tbody></table>';
   };
   const loadLots = (tr, fresh) => {
     const id = itemOf(tr), sub = subOf(tr), cell = tr.querySelector('.tr-lotsum'), q = tr.querySelector('.tr-qty');
     const conv = tr.querySelector('.ds-conv');
     const hasCrates = hid(tr, 'tr-crates') && parseC(hid(tr, 'tr-crates').value).length > 0;
-    const on = !!(id && dated[id]) && !(conv && conv.value === 'pack') && !hasCrates;
+    // v19: a line sent as kept may carry crates and loose kilos of the date groups together
+    const on = !!(id && dated[id]) && !(conv && conv.value === 'pack');
     tr.classList.toggle('has-lots', !!(id && dated[id]));
     if (!sub) return;
     if (!on) {
       sub.hidden = true;
       if (!(id && dated[id])) { sub.querySelector('.tr-lotbox').innerHTML = ''; if (cell) cell.innerHTML = ''; }
-      else if (cell && (hasCrates || (conv && conv.value === 'pack'))) {
-        cell.innerHTML = '<span class="small text-muted">' + (conv && conv.value === 'pack' ? 'The crates take the dates of the groups they are filled from' : 'Each crate goes with its own dates') + '</span>';
+      else if (cell && conv && conv.value === 'pack') {
+        cell.innerHTML = '<span class="small text-muted">The crates take the dates of the groups they are filled from</span>';
       }
       if (!hasCrates) { q.readOnly = false; q.removeAttribute('tabindex'); }
       return;
     }
-    const keep = {};
+    const keep = {}, ids = {};
     if (!fresh) sub.querySelectorAll('.tr-lot-qty').forEach((inp) => { const m = inp.name.match(/\[lots\]\[([^\]]*)\]$/); if (m && inp.value) keep[m[1]] = inp.value; });
+    // v19: the lines the groups were on (editing a dispatch) stay with them
+    if (!fresh) sub.querySelectorAll('input[name*="[lot_ids]"]').forEach((inp) => { const m = inp.name.match(/\[lot_ids\]\[([^\]]*)\]$/); if (m && inp.value) ids[m[1]] = inp.value; });
     q.readOnly = true; q.tabIndex = -1; q.title = 'The total of the date groups below';
     sub.hidden = false;
     const site = siteOf(tr);
-    fetch(cfg.lotsUrl + '&item_ids=' + id + '&site_id=' + encodeURIComponent(site) + (cfg.txn ? '&exclude=' + cfg.txn : ''), { credentials: 'same-origin', headers: { 'X-Background': '1' } })
+    fetch(cfg.lotsUrl + '&split=1&item_ids=' + id + '&site_id=' + encodeURIComponent(site) + (cfg.txn ? '&exclude=' + cfg.txn : ''), { credentials: 'same-origin', headers: { 'X-Background': '1' } })
       .then((r) => r.json()).then((j) => {
         if (siteOf(tr) !== site || itemOf(tr) !== id) return;
         const groups = (j.groups && j.groups[id]) || [];
-        sub.querySelector('.tr-lotbox').innerHTML = lotTable(tr, groups, keep);
+        tr._lotGroups = { site, id, list: groups };
+        sub.querySelector('.tr-lotbox').innerHTML = lotTable(tr, groups, keep, ids);
         if (cell) cell.innerHTML = lotSummary(groups, tr);
         lotTotal(tr);
       }).catch(() => {});
@@ -224,8 +283,17 @@
     lbl.textContent = list.length ? list.length + ' ' + (list.length === 1 ? one : many).toLowerCase() : (packing ? 'Fill ' + many.toLowerCase() : many);
     btn.title = packing ? 'Put loose stock into ' + many.toLowerCase() + ': pick the date group and type each one\'s dispatch figure' : 'Choose the ' + many.toLowerCase() + ' sent: they keep their numbers and dates';
     const cell = tr.querySelector('.tr-lotsum');
-    if (cell && dated[id] && (list.length || packing)) {
-      cell.innerHTML = '<span class="small text-muted">' + (packing ? 'The crates take the dates of the groups they are filled from' : 'Each crate goes with its own dates') + '</span>';
+    if (cell && dated[id] && packing) {
+      cell.innerHTML = '<span class="small text-muted">The crates take the dates of the groups they are filled from</span>';
+    }
+    // v19: crates sent as kept, with the loose kilos of the date groups typed under the line: the line sends both
+    if (list.length && !packing && dated[id] && subOf(tr)) {
+      q.readOnly = true; q.tabIndex = -1; q.classList.add('qty-from-crates');
+      q.title = 'The ' + many.toLowerCase() + ' chosen and the loose quantities typed below';
+      const sub = subOf(tr);
+      if (sub.hidden || !sub.querySelector('.tr-lot-table, .tr-lot-empty')) loadLots(tr); else lotTotal(tr);
+      paintQty(tr);
+      return;
     }
     if (list.length || packing) {
       const sumQ = r4(list.reduce((a, c) => a + num(c.qty), 0));
@@ -236,6 +304,8 @@
     } else if (q.classList.contains('qty-from-crates')) {
       q.readOnly = false; q.removeAttribute('tabindex'); q.classList.remove('qty-from-crates'); q.title = ''; q.value = '';
       loadLots(tr);
+    } else if (dated[id] && subOf(tr) && !subOf(tr).hidden) {
+      lotTotal(tr);
     }
     paintQty(tr);
   };

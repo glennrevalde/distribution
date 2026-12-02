@@ -25,13 +25,19 @@ function tax_rate(?int $taxId): float
     return (float)(Lookup::taxRates()[$taxId] ?? 0);
 }
 
-/** Quantity as it was entered, with its unit (and the base quantity when a larger unit was used) */
-function line_qty(array $l): string
+/**
+ * Quantity as it was entered, with its unit (and the base quantity when a larger unit was used).
+ * v19: $crateText false leaves out "from 2 crates" (the POS shows the crates in a tooltip, the printed roll the price).
+ */
+function line_qty(array $l, bool $crateText = true): string
 {
     // distribution: a line in crates shows the crates and the kilos in them; kilos taken from crates say how many
     if (!empty($l['uom_id']) && Crates::isCrateUnit((int)$l['uom_id'])) {
         $base = !empty($l['item_id']) ? Crates::baseUnit((int)$l['item_id']) : '';
         return qty((float)($l['crate_count'] ?? 0) ?: (float)$l['uom_qty']) . ' ' . h((string)$l['unit']) . ' <span class="text-muted small">= ' . qty($l['qty']) . ' ' . h($base) . '</span>';
+    }
+    if ((int)($l['crate_count'] ?? 0) > 0 && !$crateText) {
+        return qty($l['qty']) . (!empty($l['unit']) ? ' ' . h($l['unit']) : '');
     }
     if ((int)($l['crate_count'] ?? 0) > 0) {
         // v14: "from 2 crates" or "from 2 sacks"
@@ -45,6 +51,53 @@ function line_qty(array $l): string
         $s .= ' <span class="text-muted small">= ' . qty($l['qty']) . '</span>';
     }
     return $s;
+}
+
+/**
+ * v19: the crates that make up each line of a document, for the tooltip of its quantity on the POS screens:
+ * line id => ['title' => 'From 5 crates', 'lines' => ['Crate 1021: 15.70 kg, exp. 12/10/2026', ..., 'Total: 78.50 kg']]
+ */
+function crate_tips(int $txnId): array
+{
+    if (!Crates::ready()) {
+        return [];
+    }
+    $out = [];
+    foreach (Crates::forTxn($txnId) as $lineId => $rows) {
+        $itemId = (int)DB::value('SELECT item_id FROM crates WHERE id = :c', ['c' => $rows[0]['crate_id']]);
+        $base = Crates::baseUnit($itemId);
+        $one = Crates::word($itemId);
+        $lines = [];
+        $sum = 0.0;
+        $ids = [];
+        foreach ($rows as $r) {
+            $ids[(int)$r['crate_id']] = 1;
+            $q = (float)$r['qty'];
+            $sum += $q;
+            // the expiry date (v16: a crate filled from two groups has two)
+            $cp = Crates::partsOfId((int)$r['crate_id']);
+            $exp = count($cp) > 1 ? implode(' and ', array_map(fn($p) => $p[1] ? fdate($p[1]) : 'none', $cp)) : ($r['expiry_date'] ? fdate($r['expiry_date']) : '');
+            // kilos taken out of a crate say what the crate held
+            $part = !(int)$r['whole'] && (float)$r['w_before'] > 0 && abs($q - (float)$r['w_before']) > 0.00005 ? ' of the ' . Crates::fig((float)$r['w_before'], $base) . ' ' . $base . ' in it' : '';
+            $lines[] = $one . ' ' . $r['crate_no'] . ': ' . Crates::fig($q, $base) . ' ' . $base . $part . ($exp !== '' ? ', exp. ' . $exp : '');
+        }
+        $n = count($ids);
+        if ($n > 1) {
+            $lines[] = 'Total: ' . Crates::fig($sum, $base) . ' ' . $base;
+        }
+        $out[(int)$lineId] = ['title' => 'From ' . $n . ' ' . strtolower(Crates::word($itemId, $n !== 1)), 'lines' => $lines];
+    }
+    return $out;
+}
+
+/** v19: the quantity of a POS line sold from crates, without "from 2 crates": hovering or tapping it lists the crates */
+function line_qty_tip(array $l, array $tips): string
+{
+    $tip = !empty($l['id']) ? ($tips[(int)$l['id']] ?? null) : null;
+    if (!$tip) {
+        return line_qty($l, false);
+    }
+    return '<span class="qty-crates" tabindex="0" data-qt-title="' . h($tip['title']) . '" data-qt-lines="' . h(json_encode($tip['lines'])) . '">' . line_qty($l, false) . '</span>';
 }
 
 /** Price as it was entered (per the unit on the line) */
@@ -824,7 +877,9 @@ function render_txn_view(array $t, string $pageKey): void
     }
     $actions[] = btn_link(url($pageKey), 'Back to list', 'btn-outline-secondary');
 
-    layout_start(Txn::ref($t), ['actions' => implode(' ', $actions), 'js' => $signing ? ['js/signature.js'] : []]);
+    // v19: a document made at the POS shows the crates of a line in a tooltip on its quantity (not "from 5 crates")
+    $posCrateTips = (in_array($t['txn_type'], ['pos_sale', 'pos_return'], true) || !empty($t['terminal_id'])) ? crate_tips((int)$t['id']) : null;
+    layout_start(Txn::ref($t), ['actions' => implode(' ', $actions), 'js' => array_merge($signing ? ['js/signature.js'] : [], $posCrateTips ? ['js/qtytip.js'] : [])]);
     if ($voided) {
         echo '<div class="alert alert-dark"><strong>VOID</strong> — ' . h($t['void_reason']) . ' (' . h(fdatetime($t['voided_at'])) . ')</div>';
     }
@@ -952,7 +1007,7 @@ function render_txn_view(array $t, string $pageKey): void
                 <?php if (!empty($manyFrom)): $ls = (int)($l['site_id'] ?: $t['site_id']); ?><td class="text-nowrap"><?= SiteMark::html($ls, $lineSiteNames[$ls] ?? '') ?></td><?php endif; ?>
                 <td><?= h($l['description']) ?><?= !empty($l['_group']) ? '<div class="small text-muted group-members">Item group: ' . h(implode(', ', array_map(fn($m) => qty($m['qty']) . ' ' . ($m['item_code'] ?: $m['description']), $l['_members']))) . '</div>'
                     : (!empty($l['group_ref']) && !empty($l['group_item_id']) ? '<div class="small text-muted">In item group ' . h((string)(item_cache((int)$l['group_item_id'])['code'] ?? '')) . '</div>' : '') ?><?= (int)$l['is_billable'] ? ' <span class="badge text-bg-info">billable</span>' : '' ?><?= $l['billed_txn_id'] ? ' <span class="small">billed on ' . Txn::link((int)$l['billed_txn_id']) . '</span>' : '' ?><?= !empty($l['id']) && isset($lotNotes[(int)$l['id']]) ? '<div class="small lot-note"><i class="bi bi-calendar2-week"></i> ' . h($lotNotes[(int)$l['id']]) . '</div>' : '' ?><?= !empty($l['id']) && isset($crateNotes[(int)$l['id']]) ? '<div class="small crate-note"><i class="bi bi-boxes"></i> ' . h($crateNotes[(int)$l['id']]) . '</div>' : '' ?></td>
-                <td class="num"><?= $l['item_type'] === 'subtotal' ? '' : line_qty($l) ?></td>
+                <td class="num"><?= $l['item_type'] === 'subtotal' ? '' : ($posCrateTips !== null ? line_qty_tip($l, $posCrateTips) : line_qty($l)) ?></td>
                 <?php if (!$stockMove): ?>
                 <td class="num"><?= $l['item_type'] === 'subtotal' ? '' : line_rate($l) ?></td>
                 <td class="num"><?= line_discount($l) ?></td>

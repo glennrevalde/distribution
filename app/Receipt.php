@@ -92,11 +92,22 @@ final class Receipt
             foreach (self::wrap((string)$l['description'], $w) as $part) {
                 $o[] = ['op' => 'text', 'text' => $part];
             }
-            $qty = trim(strip_tags(line_qty($l)));
+            // v19: the kilos and the unit price ("71.74 kg x 160.00"), not the crates they came from
+            $qty = trim(html_entity_decode(strip_tags(line_qty($l, false)), ENT_QUOTES, 'UTF-8'));
             $rate = line_rate($l, false);
             $disc = trim(strip_tags(line_discount($l)));
             $left = '  ' . $qty . ' x ' . $rate . ($disc !== '' ? ' less ' . $disc : '');
-            $o[] = ['op' => 'cols', 'left' => $left, 'right' => money($l['amount'])];
+            $right = money($l['amount']);
+            if (mb_strlen($left) + 1 + mb_strlen($right) > $w) {
+                // too long for one line of the roll: the quantity and price on their own line, the amount under them,
+                // so the printer never cuts the price off
+                foreach (self::wrap($left, $w - 2) as $part) {
+                    $o[] = ['op' => 'text', 'text' => '  ' . $part];
+                }
+                $o[] = ['op' => 'cols', 'left' => '', 'right' => $right];
+                continue;
+            }
+            $o[] = ['op' => 'cols', 'left' => $left, 'right' => $right];
         }
         $o[] = ['op' => 'rule'];
 

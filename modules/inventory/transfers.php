@@ -102,7 +102,10 @@ handle_post(function () use ($pageKey, $edit, $ownOut) {
                 }
                 $lines[] = $line;
             }
-            continue;
+            // v19: the line may also carry loose kilos of the date groups typed under it: both are moved
+            if (!(Lots::on() && Lots::itemTracked($iid) && isset($r['lots']) && is_array($r['lots']) && array_filter($r['lots'], fn($v) => to_num($v) > 0))) {
+                continue;
+            }
         }
         // v44: an item with production and expiry dates is moved date group by date group (the sub-form under its line):
         // one line per group, each at most what the source site holds of that group
@@ -118,7 +121,11 @@ handle_post(function () use ($pageKey, $edit, $ownOut) {
                 // v5: loose stock only for an item kept in crates (its crates go by the crate)
                 $have = isset($crated[$iid]) ? Lots::looseQty($iid, $from, $prod, $exp, $exclude) : Lots::qty($iid, $from, $prod, $exp, $exclude);
                 if ($wantLot[$k] > $have + 0.00005) {
-                    fail($code . ': only ' . qty(max(0, $have)) . ' left with ' . Lots::label($prod, $exp) . ' at the source site. Move at most that from this date group, and the rest from another.');
+                    // v19: the rest of the group may be in crates: they go with the Crates button of the line
+                    $inCrates = isset($crated[$iid]) ? round(Lots::qty($iid, $from, $prod, $exp, $exclude) - $have, 4) : 0.0;
+                    fail($code . ': only ' . qty(max(0, $have)) . ($inCrates > 0.00005 ? ' loose' : '') . ' left with ' . Lots::label($prod, $exp) . ' at the source site. '
+                        . ($inCrates > 0.00005 ? 'The other ' . qty($inCrates) . ' ' . Crates::baseUnit($iid) . ' of this date group are in ' . strtolower(Crates::containerName($iid, true)) . ': press ' . Crates::containerName($iid, true) . ' on the line to move them whole, with the loose kilos.'
+                            : 'Move at most that from this date group, and the rest from another.'));
                 }
                 $lineId = (int)($r['lot_ids'][$key] ?? 0);
                 $lines[] = ['id' => $lineId ?: null, 'line_kind' => 'item', 'item_id' => $iid, 'qty' => $q, 'description' => item_cache($iid)['name'], 'site_id' => $from,
@@ -283,6 +290,10 @@ layout_start($edit ? 'Edit Inventory Transfer ' . $edit['txn_no'] : 'Transfer In
   let dated = {};
   try { dated = JSON.parse(table.dataset.items || '{}'); } catch (e) { dated = {}; }
   const lotsUrl = table.dataset.lotsUrl || '';
+  // v19: the items kept in crates (the date groups of such an item show what its crates hold and what is loose)
+  const crateIds = <?= json_encode((object)array_map(fn() => 1, $crateItems)) ?>;
+  const cw = (tr, n, cap) => { const w = crateWords[tr.querySelector('.tr-item').value] || {}; const x = n === 1 ? (w.one || 'Crate') : (w.many || 'Crates'); return cap ? x : x.toLowerCase(); };
+  const chosenKg = (tr) => { const h = tr.querySelector('[data-tr-crates]'); let l = []; try { l = JSON.parse((h && h.value) || '[]'); } catch (e) { l = []; } return Array.isArray(l) ? r4(l.reduce((a, c) => a + num(c.qty), 0)) : 0; };
   const num = (v) => { const n = parseFloat(String(v || '').replace(/,/g, '')); return isFinite(n) ? n : 0; };
   const r4 = (n) => Math.round(n * 10000) / 10000;
   const fmtQ = (n) => (window.AppFmt && AppFmt.num ? AppFmt.num(n) : String(r4(n)));
@@ -335,30 +346,64 @@ layout_start($edit ? 'Edit Inventory Transfer ' . $edit['txn_no'] : 'Transfer In
     if (!sub || sub.hidden) return;
     let sum = 0;
     sub.querySelectorAll('.tr-lot-qty').forEach((inp) => {
-      const v = num(inp.value), max = num(inp.dataset.max);
+      const v = num(inp.value), max = num(inp.dataset.max), inC = num(inp.dataset.crated);
       sum += v;
       const over = v > max + 0.00005;
       inp.classList.toggle('is-invalid', over);
-      inp.title = over ? 'Only ' + fmtQ(max) + ' with these dates at the source site' : '';
+      // v19: of a group partly in crates, only the loose kilos are typed here; its crates go with Crates
+      inp.title = over ? 'Only ' + fmtQ(max) + (inp.dataset.crated !== undefined ? ' loose' : '') + ' with these dates at the source site'
+        + (inC > 0.00005 ? '; ' + fmtQ(inC) + ' more are in ' + inp.dataset.crates + ' ' + cw(tr, num(inp.dataset.crates)) + ': press ' + cw(tr, 2, true) + ' on the line to move them whole' : '') : '';
     });
+    // v19: the line moves its crates and these loose kilos together
     const q = tr.querySelector('.tr-qty');
-    q.value = sum > 0 ? String(r4(sum)) : '';
+    const all = r4(sum + chosenKg(tr));
+    q.value = all > 0 ? String(all) : '';
+    const cell = tr.querySelector('.tr-lotsum');
+    if (cell && tr._lotGroups && tr._lotGroups.id === tr.querySelector('.tr-item').value && tr._lotGroups.site === fromSite.value) cell.innerHTML = summary(tr._lotGroups.list, tr);
   };
-  const summary = (groups) => {
+  const summary = (groups, tr) => {
+    const id = tr ? tr.querySelector('.tr-item').value : '', isC = !!crateIds[id];
     if (!groups.length) return '<span class="text-muted small">No stock at the source site</span>';
     const dates = groups.filter((g) => g.prod || g.exp).length;
-    return '<span class="small">' + groups.length + ' date group' + (groups.length === 1 ? '' : 's') + (dates < groups.length ? ' (one without dates)' : '') + '</span><span class="tr-lotsum-hint small text-muted">Type the quantities below</span>';
+    // v19: what is in crates, so the date groups add up to the stock of the site
+    const inC = groups.reduce((a, g) => a + num(g.crated), 0), nC = groups.reduce((a, g) => a + num(g.crates), 0);
+    const unit = (units[id] && units[id].base) || '', ch = tr ? chosenKg(tr) : 0;
+    return '<span class="small">' + groups.length + ' date group' + (groups.length === 1 ? '' : 's') + (dates < groups.length ? ' (one without dates)' : '') + '</span>'
+      + (isC && inC > 0.00005 ? '<span class="tr-lotsum-crates small">' + esc(fmtQ(r4(inC))) + ' ' + esc(unit) + ' of it in ' + nC + ' ' + esc(cw(tr, nC))
+        + (ch > 0.00005 ? (Math.abs(ch - inC) < 0.00005 ? ', all chosen with ' + esc(cw(tr, 2, true)) : ', ' + esc(fmtQ(ch)) + ' ' + esc(unit) + ' of them chosen') : ': press ' + esc(cw(tr, 2, true)) + ' to move them') + '</span>' : '')
+      + '<span class="tr-lotsum-hint small text-muted">' + (isC ? 'Type the loose quantities below' : 'Type the quantities below') + '</span>';
   };
-  const subTable = (tr, groups, keep) => {
-    const n = nameOf(tr);
+  const subTable = (tr, groups, keep, ids) => {
+    const id = tr.querySelector('.tr-item').value, n = nameOf(tr), isC = !!crateIds[id];
+    // kilos of an item kept in crates with two decimals, as the crates show them
+    const fq = (v) => (isC ? T.fig(v, (units[id] && units[id].base) || '') : fmtQ(v));
+    ids = ids || {};
+    // a group typed before that has nothing left now stays listed, so what was typed is not lost
+    Object.keys(keep).forEach((k) => {
+      if (num(keep[k]) > 0 && !groups.some((g) => g.key === k)) {
+        const p = k.split('|');
+        groups = groups.concat([{ key: k, prod: p[0] || null, exp: p[1] || null, qty: 0, loose: 0, crated: 0, crates: 0, status: 'ok', days: 0 }]);
+      }
+    });
     if (!groups.length) return '<div class="tr-lot-empty">No stock of this item at the source site.</div>';
-    return '<table class="table table-sm mb-0 tr-lot-table"><thead><tr><th>Expiry date</th><th>Production date</th><th>Status</th><th class="num">On hand</th><th class="num">Qty to move</th></tr></thead><tbody>'
+    // v19: for an item kept in crates, each group with all its stock (as the Inventory Center counts it), what its
+    // crates hold and what is loose; the quantity typed is loose kilos (its crates move with Crates)
+    return '<table class="table table-sm mb-0 tr-lot-table' + (isC ? ' has-crates' : '') + '"><thead><tr><th>Expiry date</th><th>Production date</th><th>Status</th><th class="num">On hand</th>'
+      + (isC ? '<th class="num">In ' + esc(cw(tr, 2)) + '</th><th class="num">Loose</th>' : '') + '<th class="num">Qty to move</th></tr></thead><tbody>'
       + groups.map((g) => {
         const st = !g.prod && !g.exp ? 'No dates' : (g.status === 'expired' ? 'Expired ' + Math.abs(g.days) + ' day(s) ago' : 'Expires in ' + g.days + ' day(s)');
         const cls = g.status === 'expired' ? 'lot-expired-row' : (g.status === 'expiring' ? 'lot-expiring-row' : '');
-        return '<tr class="' + cls + '"><td data-label="Expiry date">' + date(g.exp) + '</td><td data-label="Production date">' + date(g.prod) + '</td><td data-label="Status" class="small">' + esc(st) + '</td>'
-          + '<td data-label="On hand" class="num tr-lot-have">' + esc(fmtQ(g.qty)) + '</td>'
-          + '<td data-label="Qty to move"><input class="form-control form-control-sm text-end tr-lot-qty" name="' + esc(n + '[lots][' + g.key + ']') + '" value="' + esc(keep[g.key] || '') + '" data-max="' + g.qty + '" inputmode="decimal" placeholder="0" aria-label="Quantity to move"></td></tr>';
+        const loose = isC && g.loose !== undefined ? num(g.loose) : num(g.qty);
+        const inC = isC ? num(g.crated) : 0, nC = isC ? num(g.crates) : 0;
+        const val = keep[g.key] || '';
+        return '<tr class="' + cls + (isC && loose <= 0.00005 ? ' is-crated' : '') + '"><td data-label="Expiry date">' + date(g.exp) + '</td><td data-label="Production date">' + date(g.prod) + '</td><td data-label="Status" class="small">' + esc(st) + '</td>'
+          + '<td data-label="On hand" class="num tr-lot-have">' + esc(fq(g.qty)) + '</td>'
+          + (isC ? '<td data-label="In ' + esc(cw(tr, 2)) + '" class="num tr-lot-crated">' + (inC > 0.00005 ? '<span>' + esc(fq(inC)) + '<small>' + nC + ' ' + esc(cw(tr, nC)) + '</small></span>' : '<span class="text-muted">0</span>') + '</td>'
+            + '<td data-label="Loose" class="num tr-lot-loose">' + esc(fq(loose)) + '</td>' : '')
+          + '<td data-label="Qty to move"><input class="form-control form-control-sm text-end tr-lot-qty" name="' + esc(n + '[lots][' + g.key + ']') + '" value="' + esc(val) + '" data-max="' + loose + '"'
+          + (isC ? ' data-crated="' + inC + '" data-crates="' + nC + '"' : '')
+          + (isC && loose <= 0.00005 && !val ? ' disabled placeholder="In ' + esc(cw(tr, 2)) + '"' : ' placeholder="0"') + ' inputmode="decimal" aria-label="Quantity to move">'
+          + (ids[g.key] ? '<input type="hidden" name="' + esc(n + '[lot_ids][' + g.key + ']') + '" value="' + esc(ids[g.key]) + '">' : '') + '</td></tr>';
       }).join('') + '</tbody></table>';
   };
   // the date groups of the line's item at the source site (kept quantities stay with their group)
@@ -376,15 +421,20 @@ layout_start($edit ? 'Edit Inventory Transfer ' . $edit['txn_no'] : 'Transfer In
       q.readOnly = false; q.removeAttribute('tabindex'); q.title = '';
       return;
     }
-    const keep = {};
+    const keep = {}, ids = {};
     sub.querySelectorAll('.tr-lot-qty').forEach((inp) => { const m = inp.name.match(/\[lots\]\[([^\]]*)\]$/); if (m && inp.value) keep[m[1]] = inp.value; });
+    // v19: the lines the groups were on (editing a transfer) stay with them
+    sub.querySelectorAll('input[name*="[lot_ids]"]').forEach((inp) => { const m = inp.name.match(/\[lot_ids\]\[([^\]]*)\]$/); if (m && inp.value) ids[m[1]] = inp.value; });
     q.readOnly = true; q.tabIndex = -1; q.title = 'The total of the date groups below';
     sub.hidden = false;
-    const url = lotsUrl + '&item_ids=' + sel.value + '&site_id=' + encodeURIComponent(fromSite.value) + (table.dataset.lotsTxn ? '&exclude=' + table.dataset.lotsTxn : '');
+    const id = sel.value, site = fromSite.value;
+    const url = lotsUrl + '&split=1&item_ids=' + id + '&site_id=' + encodeURIComponent(site) + (table.dataset.lotsTxn ? '&exclude=' + table.dataset.lotsTxn : '');
     fetch(url, { credentials: 'same-origin', headers: { 'X-Background': '1' } }).then((r) => r.json()).then((j) => {
-      const groups = (j.groups && j.groups[sel.value]) || [];
-      sub.querySelector('.tr-lotbox').innerHTML = subTable(tr, groups, keep);
-      if (cell) cell.innerHTML = summary(groups);
+      if (sel.value !== id || fromSite.value !== site) return;
+      const groups = (j.groups && j.groups[id]) || [];
+      tr._lotGroups = { id, site, list: groups };
+      sub.querySelector('.tr-lotbox').innerHTML = subTable(tr, groups, keep, ids);
+      if (cell) cell.innerHTML = summary(groups, tr);
       total(tr);
     }).catch(() => {});
   };
@@ -412,7 +462,7 @@ layout_start($edit ? 'Edit Inventory Transfer ' . $edit['txn_no'] : 'Transfer In
     const del = e.target.closest('.tr-del');
     if (del) { const tr = del.closest('tr'); const sub = subOf(tr); if (sub) sub.remove(); tr.remove(); }
   });
-  tbody.querySelectorAll('tr.tr-main').forEach((tr) => { refresh(tr); total(tr); });
+  tbody.querySelectorAll('tr.tr-main').forEach((tr) => { refresh(tr); total(tr); if (tr.classList.contains('has-lots') && crateIds[tr.querySelector('.tr-item').value]) loadLots(tr); });
   // the tooltips once Bootstrap and qtytip.js are there
   const paintAll = () => tbody.querySelectorAll('tr.tr-main').forEach((tr) => paintQty(tr));
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', paintAll); else paintAll();
@@ -433,13 +483,18 @@ layout_start($edit ? 'Edit Inventory Transfer ' . $edit['txn_no'] : 'Transfer In
     // v14: "Crates" or "Sacks", as the item's container unit is named
     const one = (it && it.one) || 'Crate', many = (it && it.many) || 'Crates';
     lbl.textContent = list.length ? list.length + ' ' + (list.length === 1 ? one : many).toLowerCase() : many;
-    if (list.length) {
+    const sub = subOf(tr);
+    if (list.length && tr.classList.contains('has-lots') && sub) {
+      // v19: the crates and the loose kilos of the date groups typed under the line move together
+      q.readOnly = true; q.classList.add('qty-from-crates'); q.title = 'The ' + many.toLowerCase() + ' chosen and the loose quantities typed below';
+      if (sub.hidden || !sub.querySelector('.tr-lot-table, .tr-lot-empty')) loadLots(tr); else total(tr);
+    } else if (list.length) {
       const kg = list.reduce((a, c) => a + num(c.qty), 0);
       q.value = String(r4(kg)); q.readOnly = true; q.classList.add('qty-from-crates'); q.title = 'The total of the crates: press Crates to change it';
-      const sub = subOf(tr); if (sub) sub.hidden = true;
+      if (sub) sub.hidden = true;
     } else if (q.classList.contains('qty-from-crates')) {
       q.readOnly = tr.classList.contains('has-lots'); q.classList.remove('qty-from-crates'); q.title = ''; q.value = '';
-      const sub = subOf(tr); if (sub && tr.classList.contains('has-lots')) sub.hidden = false;
+      if (sub && tr.classList.contains('has-lots')) { sub.hidden = false; total(tr); }
     }
     paintQty(tr);
   };

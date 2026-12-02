@@ -231,7 +231,11 @@ handle_post(function () use ($pageKey, $type, $edit, $ownOut, $postedFrom, $site
                 }
                 $lines[] = $line;
             }
-            continue;
+            // v19: a line may send its crates and loose kilos of its date groups together (before, the loose kilos typed
+            // on a line that also had crates were dropped without a word)
+            if (!($lotOn && isset($r['lots']) && is_array($r['lots']) && array_filter($r['lots'], fn($v) => to_num($v) > 0))) {
+                continue;
+            }
         }
         // an item with production and expiry dates is sent date group by date group (the sub-form under its line)
         if ($lotOn && isset($r['lots']) && is_array($r['lots'])) {
@@ -246,7 +250,12 @@ handle_post(function () use ($pageKey, $type, $edit, $ownOut, $postedFrom, $site
                 // v5: loose stock only for an item kept in crates (its crates go by the crate)
                 $have = isset($crated[$iid]) ? Lots::looseQty($iid, $from, $prod, $exp, $exclude) : Lots::qty($iid, $from, $prod, $exp, $exclude);
                 if ($wantLot[$k] > $have + 0.00005) {
-                    fail($code . ': only ' . qty(max(0, $have)) . ' left with ' . Lots::label($prod, $exp) . $at . '. Send at most that from this date group, and the rest from another.');
+                    // v19: say when the rest of the group is in crates (the Inventory Center counts it; it goes by the crate)
+                    $inCrates = isset($crated[$iid]) ? round(Lots::qty($iid, $from, $prod, $exp, $exclude) - $have, 4) : 0.0;
+                    fail($code . ': only ' . qty(max(0, $have)) . ($inCrates > Crates::EPS ? ' loose' : '') . ' left with ' . Lots::label($prod, $exp) . $at . '.'
+                        . ($inCrates > Crates::EPS ? ' The other ' . qty($inCrates) . ' ' . Crates::baseUnit($iid) . ' of this date group are in '
+                            . strtolower(Crates::containerName($iid, true)) . ': press ' . Crates::containerName($iid, true) . ' on the line to send them whole, with the loose kilos.'
+                            : ' Send at most that from this date group, and the rest from another.'));
                 }
                 $lineId = (int)($r['lot_ids'][$key] ?? 0);
                 $line = ['id' => $keepLine($lineId ?: null), 'line_kind' => 'item', 'item_id' => $iid, 'qty' => $q, 'description' => $name, 'site_id' => $from,
@@ -486,6 +495,22 @@ if (is_post()) {
             $rows[$k]['lots'][$key] = round(($rows[$k]['lots'][$key] ?? 0.0) + (float)$g['q'], 4);
             $rows[$k]['lot_ids'][$key] ??= (int)$l['id'];
         }
+    }
+    // v19: crates sent whole and loose kilos of the date groups of the same item and site come back on one line, as
+    // they were typed (the line sends both)
+    $merged = false;
+    foreach ($byItem as $bk => $li) {
+        $ci = $crateRow['move@' . $bk] ?? null;
+        if ($ci === null) {
+            continue;
+        }
+        $rows[$ci]['lots'] = $rows[$li]['lots'];
+        $rows[$ci]['lot_ids'] = $rows[$li]['lot_ids'];
+        $rows[$li] = null;
+        $merged = true;
+    }
+    if ($merged) {
+        $rows = array_values(array_filter($rows, fn($r) => $r !== null));
     }
     // the crates as the window keeps them (JSON on the line)
     foreach ($rows as &$er) {

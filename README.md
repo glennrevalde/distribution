@@ -137,7 +137,20 @@ The system serves any number of companies. Each has its **own database**, so no 
 
 The User's Manual (Help button on every page) has a chapter on all of this: **8. Distribution and Crates**.
 
-### Updating from the previous version (v18)
+### Updating from the previous version (v19)
+
+No database update: copy the new program files over the old ones (back up first). Nothing changes in the tables (MySQL 5.5 as before). If you are coming from v15 or earlier, run the v16 database update below too.
+
+What is new:
+
+- **Fixed: Dispatch Inventory now shows the whole stock of a date group.** With production and expiry dates followed, the date groups under a line of an item kept in crates showed only their loose kilos as **On hand**, so a site with 31.00 kg (16.25 kg of it in crates, 14.75 kg loose) read 14.75 on the dispatch, against the Inventory Center's figure, and typing that figure was refused. Each group now shows **On hand** (all its stock, as the Inventory Center counts it), **In crates** (with the number of crates) and **Loose**, and the line says how much of it is in crates. Only the loose kilos are typed in Qty to dispatch; the crates go with the **Crates** button.
+- **Fixed: crates and loose kilos on one dispatch line.** A line that had crates chosen dropped the loose kilos typed under its date groups when it was saved. The line now sends both: its Qty to dispatch is the crates and the loose kilos together, and both are recorded with the dates of the group. Edited, such a dispatch comes back as one line, and saving it unchanged moves nothing. Typing more than the loose kilos of a group is marked on the box and refused with a message that says how much is loose and how much is in crates. **Transfer Inventory** had the same two faults and is fixed the same way.
+- **Editing a dispatch:** On hand at source and the date groups count back what the dispatch already sends; the line now says so (*On hand counts the 14.75 kg this dispatch sends now*), and the tooltip of On hand at source gives the site's stock without it, as the Inventory Center shows it.
+- **POS receipts: the crates in a tooltip.** A line sold from crates no longer reads *78.5 kg from 5 crates*. It shows the kilos and the price (*78.5 kg x 165.00*); holding the pointer over the kilos (or tapping them on a phone) lists the crates that make them up, each with its number, kilos and expiry date, and the total. The same on the POS sale opened from POS Receipts, Returns & Voids, and on a charge invoice made at the POS.
+- **Printed POS receipt: the unit price.** The roll printer prints each line as quantity x unit price and the amount (*71.74 kg x 160.00   11,478.40*) instead of *71.74 kg from 4 crat…*. A line too long for the paper puts the quantity and price on their own line and the amount under it, so the price is never cut off.
+- The User's Manual: Sending a date group: its crates and its loose kilos (Dispatch Inventory, Distribution chapter, with a note under Transferring crates), and the crates of a line and the printed unit price under The receipt (Point of Sale chapter).
+
+### Updating from v18
 
 No database update: copy the new program files over the old ones (back up first). Nothing changes in the tables (MySQL 5.5 as before). If you are coming from v15 or earlier, run the v16 database update below too.
 

@@ -1015,6 +1015,34 @@ td.tr-avail.has-qty-tip:focus-visible { outline: 2px solid var(--cold); outline-
 .qty-tooltip .tooltip-inner { text-align: left; padding: .55rem .7rem; font-size: .8rem; line-height: 1.45; border-radius: 8px; box-shadow: 0 14px 30px -14px rgba(6, 22, 34, .6); }
 .qty-tooltip .qt-title { font-weight: 700; color: #fff; margin-bottom: .2rem; }
 .qty-tooltip .qt-line { color: var(--rail-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* v19: Dispatch and Transfer Inventory: each date group with all its stock, what its crates hold and what is loose */
+.tr-lot-table.has-crates .tr-lot-crated, .tr-lot-table.has-crates .tr-lot-loose { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tr-lot-table .tr-lot-crated { color: var(--crate-deep); font-weight: 600; }
+.tr-lot-table .tr-lot-crated small { display: block; font-size: .7rem; font-weight: 500; color: var(--steel); }
+.tr-lot-table .tr-lot-loose { font-weight: 600; color: var(--ink-2); }
+.tr-lot-table tr.is-crated .tr-lot-qty { background: var(--crate-tint); border-style: dashed; }
+.tr-lot-table tr.is-crated .tr-lot-qty::placeholder { color: var(--crate-deep); opacity: 1; }
+.tr-lotsum .tr-lotsum-crates { display: block; color: var(--crate-deep); font-weight: 600; font-size: .74rem; line-height: 1.3; }
+.tr-lotsum .tr-lotsum-hint { display: block; }
+@media (max-width: 767.98px) {
+  #dsTable > tbody > tr.tr-lots > td { display: block; width: 100%; }
+  #dsTable .tr-lot-table thead { display: none; }
+  #dsTable .tr-lot-table, #dsTable .tr-lot-table tbody, #dsTable .tr-lot-table tr { display: block; width: 100%; }
+  #dsTable .tr-lot-table tbody tr { padding: .45rem .65rem; border-bottom: 1px solid var(--line-soft); }
+  #dsTable .tr-lot-table tbody tr:last-child { border-bottom: 0; }
+  #dsTable .tr-lot-table td { display: flex; justify-content: space-between; align-items: center; gap: .75rem; width: 100%; padding: .12rem 0; border: 0; text-align: right; box-shadow: none; }
+  #dsTable .tr-lot-table td::before { content: attr(data-label); font-size: .74rem; font-weight: 600; color: var(--ink-soft); text-align: left; }
+  #dsTable .tr-lot-table .tr-lot-crated small, #trTable .tr-lot-table .tr-lot-crated small { display: inline; margin-left: .3rem; }
+  #dsTable .tr-lot-table .tr-lot-qty { max-width: 140px; }
+  #dsTable .tr-lot-table tr.lot-expired-row { box-shadow: inset 3px 0 0 var(--bad); }
+  #dsTable .tr-lot-table tr.lot-expiring-row { box-shadow: inset 3px 0 0 var(--warn, #e0a030); }
+}
+/* v19: POS receipts and documents: the kilos of a line sold from crates; hovering or tapping them lists the crates */
+.qty-crates { border-bottom: 1px dashed currentColor; cursor: help; white-space: nowrap; }
+.qty-tooltip .qt-line { white-space: normal; }
+.qty-crates:hover { color: var(--crate-deep); }
+.qty-crates:focus-visible { outline: 2px solid var(--cold); outline-offset: 2px; border-radius: 3px; }
+@media print { .qty-crates { border-bottom: 0; color: inherit; } }
 /* v18: POS Register: the kilos of an item (or of a date group) in crates at the counter */
 .scan-opt .scan-crates { color: var(--crate-deep, #8a5a14); font-weight: 600; white-space: nowrap; }
 .scan-opt.is-hi .scan-crates { color: inherit; }

@@ -70,7 +70,9 @@ if ($a === 'receipt') {
         'title' => $receiptTitle, 'customer' => $customerName, 'cashier' => (string)$cashier,
         'terminal' => (string)($term['name'] ?? ''), 'footer' => $footerLines,
     ]) : [];
-    layout_start('Receipt', ['bare' => true, 'no_title' => true, 'js' => $btOn ? ['js/btprint.js'] : []]);
+    // v19: the kilos of a line sold from crates show the crates in a tooltip (not "from 5 crates")
+    $crateTips = crate_tips((int)$t['id']);
+    layout_start('Receipt', ['bare' => true, 'no_title' => true, 'js' => array_merge($btOn ? ['js/btprint.js'] : [], $crateTips ? ['js/qtytip.js'] : [])]);
     ?>
     <div class="no-print text-center mb-2"><button class="btn btn-primary btn-sm" onclick="window.print()" autofocus><i class="bi bi-printer"></i> Print</button>
       <?php if ($btOn): ?><button class="btn btn-outline-primary btn-sm" type="button" data-bt-print data-bt-auto data-bt-ops="#btReceipt"><i class="bi bi-bluetooth"></i> Bluetooth printer</button><?php endif; ?>
@@ -94,7 +96,7 @@ if ($a === 'receipt') {
       <table class="w-100">
       <?php foreach ($lines as $l): ?>
         <tr><td colspan="2"><?= h($l['description']) ?></td></tr>
-        <tr><td>&nbsp; <?= line_qty($l) ?> x <?= line_rate($l, false) ?><?= line_discount($l) !== '' ? ' less ' . line_discount($l) : '' ?></td><td class="text-end"><?= money($l['amount']) ?></td></tr>
+        <tr><td>&nbsp; <?= line_qty_tip($l, $crateTips) ?> x <?= line_rate($l, false) ?><?= line_discount($l) !== '' ? ' less ' . line_discount($l) : '' ?></td><td class="text-end"><?= money($l['amount']) ?></td></tr>
       <?php endforeach; ?>
       </table>
       <hr class="my-1">
