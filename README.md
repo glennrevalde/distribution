@@ -137,7 +137,17 @@ The system serves any number of companies. Each has its **own database**, so no 
 
 The User's Manual (Help button on every page) has a chapter on all of this: **8. Distribution and Crates**.
 
-### Updating from the previous version (v20)
+### Updating from the previous version (v21)
+
+No database update: copy the new program files over the old ones (back up first). Nothing changes in the tables (MySQL 5.5 as before). If you are coming from v15 or earlier, run the v16 database update below too.
+
+What is new:
+
+- **POS Sales - Detailed DSP Report: the amount of each payment type.** A sale paid more than one way no longer reads *GCash, Cash* in Payment Mode: it shows each payment type with the amount it took on the receipt, in the order they were taken, for example *GCash: 5,000.00, Cash: 2,279.08*. The amounts add up to the receipt's total (the cash is what stayed in the drawer, after the change). A payment type used twice on one sale (two GCash references) is added up. Every line of that sale shows the same, as it shows the same DR No. and customer. A sale paid one way still shows only its name (*Cash*), a sale charged to an account still shows *Credit*, and a return refunded two ways shows *Cash refund: 200.00, GCash refund: 1,500.00*. The same in the spreadsheet, the PDF and in print.
+- **POS Sales by Transaction No. (detail)** shows its Payment column the same way.
+- The User's Manual: Payment Mode under POS Sales - Detailed DSP Report, and Payment under POS Sales by Transaction No. (Point of Sale chapter).
+
+### Updating from v20
 
 No database update: copy the new program files over the old ones (back up first). The new choice is kept with the other settings, so nothing changes in the tables (MySQL 5.5 as before). If you are coming from v15 or earlier, run the v16 database update below too.
 

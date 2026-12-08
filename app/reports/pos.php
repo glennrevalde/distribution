@@ -409,6 +409,42 @@ Report::define('pos_void_log', [
 ]);
 
 /**
+ * v21: the payment types of POS sales, with how much each took, in the order they were taken:
+ * txn id => [payment type name => amount]. A type taken twice (two GCash references) is added up.
+ */
+function pos_tenders_of(array $txnIds): array
+{
+    $out = [];
+    if (!$txnIds) {
+        return $out;
+    }
+    [$in, $p] = DB::in('ptn', array_values(array_unique(array_map('intval', $txnIds))));
+    foreach (DB::all("SELECT pv.txn_id, pm.name, pv.amount FROM pos_tenders pv JOIN payment_methods pm ON pm.id = pv.payment_method_id
+                       WHERE pv.txn_id IN $in ORDER BY pv.txn_id, pv.id", $p) as $r) {
+        $t = (int)$r['txn_id'];
+        $n = (string)$r['name'];
+        $out[$t][$n] = r2(($out[$t][$n] ?? 0) + (float)$r['amount']);
+    }
+    return $out;
+}
+
+/**
+ * v21: a Payment Mode as the POS reports show it. Paid one way: its name ("Cash"). Paid more than one way: each
+ * payment type with its amount, in the order taken ("GCash: 1,500.00, Cash: 1,000.00"). $suffix: " refund" on a return.
+ */
+function pos_pay_mode(array $tenders, string $suffix = ''): string
+{
+    if (count($tenders) <= 1) {
+        return $tenders ? array_key_first($tenders) . $suffix : '';
+    }
+    $parts = [];
+    foreach ($tenders as $name => $amt) {
+        $parts[] = $name . $suffix . ': ' . money((float)$amt);
+    }
+    return implode(', ', $parts);
+}
+
+/**
  * POS Sales by Transaction No. (detail) — every receipt with the items sold on it.
  * One heading row per transaction number, then one row per item, then the receipt totals.
  */
@@ -428,13 +464,14 @@ Report::define('pos_sales_txn', [
         if ($byTxn) {
             [$in, $p] = DB::in('t', array_keys($byTxn));
             $heads = DB::all("SELECT t.id, t.txn_type, t.txn_no, t.receipt_no, t.txn_date, t.created_at, t.subtotal, t.tax_total, t.total, t.is_voided,
-                                     COALESCE(NULLIF(u.full_name, ''), u.username) AS cashier, pt.name AS terminal, c.name AS customer,
-                                     (SELECT GROUP_CONCAT(pm.name ORDER BY pm.name SEPARATOR ', ') FROM pos_tenders pv JOIN payment_methods pm ON pm.id = pv.payment_method_id WHERE pv.txn_id = t.id) AS tender
+                                     COALESCE(NULLIF(u.full_name, ''), u.username) AS cashier, pt.name AS terminal, c.name AS customer
                                 FROM transactions t
                                 JOIN users u ON u.id = t.created_by
                                 LEFT JOIN pos_terminals pt ON pt.id = t.terminal_id
                                 LEFT JOIN customers c ON c.id = t.customer_id
                                WHERE t.id IN $in ORDER BY t.txn_date, t.created_at, t.id", $p);
+            // v21: a receipt paid more than one way shows how much each payment type took
+            $tenders = pos_tenders_of(array_keys($byTxn));
             foreach ($heads as $h) {
                 $ls = $byTxn[(int)$h['id']] ?? [];
                 $sgn = $h['txn_type'] === 'pos_return' ? -1 : 1;
@@ -449,7 +486,7 @@ Report::define('pos_sales_txn', [
                 $rows[] = [
                     'ref' => ($h['receipt_no'] ?: $h['txn_no']) . ($h['txn_type'] === 'pos_return' ? ' (return)' : '') . ((int)$h['is_voided'] ? ' — VOID' : ''),
                     'time' => $h['created_at'], 'cashier' => $h['cashier'], 'terminal' => $h['terminal'],
-                    'customer' => $h['customer'] ?: 'Walk-in', 'payment' => $h['tender'] ?: 'Charge account',
+                    'customer' => $h['customer'] ?: 'Walk-in', 'payment' => pos_pay_mode($tenders[(int)$h['id']] ?? []) ?: 'Charge account',
                     'qty' => '', 'unit' => '', 'price' => '', 'disc' => r2($hDisc), 'amount' => r2($hAmt),
                     'tax' => r2($sgn * (float)$h['tax_total']), 'total' => r2($sgn * (float)$h['total']),
                     'cost' => r2($hCost), 'margin' => r2($hAmt - $hCost),
@@ -588,24 +625,21 @@ Report::define('pos_sales_dsp', [
                                WHERE t.id IN $in", $p) as $h) {
                 $head[(int)$h['id']] = $h;
             }
-            // the payment types of each sale, in the order they were taken
-            [$in, $p] = DB::in('dp', $ids);
-            foreach (DB::all("SELECT pv.txn_id, pm.name FROM pos_tenders pv JOIN payment_methods pm ON pm.id = pv.payment_method_id
-                               WHERE pv.txn_id IN $in ORDER BY pv.id", $p) as $r) {
-                $paid[(int)$r['txn_id']][(string)$r['name']] = true;
-            }
+            // the payment types of each sale, in the order they were taken, with how much each took (v21)
+            $paid = pos_tenders_of($ids);
         }
         $sites = DB::pairs('SELECT id, name FROM sites');
         $groups = [];
+        // v21: a sale paid more than one way shows each payment type with its amount ("GCash: 1,500.00, Cash: 1,000.00")
         $mode = function (array $l) use ($paid): string {
-            $names = array_keys($paid[(int)$l['txn_id']] ?? []);
+            $tenders = $paid[(int)$l['txn_id']] ?? [];
             if ($l['txn_type'] === 'invoice') {
                 return 'Credit';                   // charged to the customer's account at the counter
             }
             if ($l['txn_type'] === 'pos_return') {
-                return $names ? implode(', ', $names) . ' refund' : 'Refund';
+                return $tenders ? pos_pay_mode($tenders, ' refund') : 'Refund';
             }
-            return implode(', ', $names);
+            return pos_pay_mode($tenders);
         };
         $collapse = empty($f['item_id']);
         $rows = [];
@@ -701,6 +735,7 @@ Report::define('pos_sales_dsp', [
             'rows' => $rows,
             'totals' => $tot,
             'notes' => 'One line per item sold at the counter. Payment Mode is how the sale was paid; Credit is a sale charged to the customer\'s account. '
+                . 'A sale paid more than one way shows each payment type with the amount it took on the whole receipt (GCash: 1,500.00, Cash: 1,000.00). '
                 . 'Returns are negative. Total Product Price is net of discounts and VAT, and Margin is Total Product Price less Total Product Cost.',
         ];
     },
